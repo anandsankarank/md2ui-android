@@ -1,0 +1,102 @@
+@questions([
+  {"id": 1, "prompt": "What kind of doctor is the appointment with?", "options": ["General physician", "Dentist", "Eye Doctor", "Specialist"], "required": true, "detailTrigger": "specialist", "detailPrompt": "What kind of specialist?", "hasOther": true, "otherFieldType": "text"},
+  {"id": 2, "prompt": "When would you like to schedule the appointment?", "options": ["Morning", "Afternoon", "Evening"], "required": true, "hasOther": false},
+  {"id": 3, "prompt": "Any additional notes for the doctor?", "options": [], "required": false, "hasOther": true, "otherFieldType": "textarea"}
+])
+@totalQuestions(questions.count)
+@questionIndex(1)
+@surveyVisible(true)
+@surveySubmitted(false)
+
+# Appointment Survey
+
+::: card if:"surveyVisible"
+  ||| surveySubmitted
+    ::: neutralCard
+      #### 🎉 Thank You!
+      Thanks for completing the appointment survey — we appreciate you taking the time to help us prepare for your visit.
+
+      [Close](action:set:surveyVisible=false){primary}
+    <!-- /neutralCard -->
+    :::
+  else:
+    ::: row
+      **{{questionIndex}} of {{totalQuestions}}**
+      ::: spacer
+      :::
+      [✕](action:set:surveyVisible=false){ghost}
+    <!-- /row: progress header -->
+    :::
+
+    <!-- one card per question; only the card whose id matches questionIndex renders -->
+    ~~~ questions as question
+      ::: card if:"questionIndex == {{question.id}}"
+        #### {{question.prompt}}
+
+        <!-- the required check lives on the LAST radio when hasOther is false (Q2:
+             no fallback text field at all), gated inert via !{{question.hasOther}} so
+             it never fires for questions that already validate through other_. -->
+        ~~~ question.options as option
+          ||| $loop.isLast
+            ??? singleSelection "{{option}}" group:choice_{{question.id}} rule:"{{question.required}} && !{{question.hasOther}} && empty(choice_{{question.id}}) -> 'Please select an answer.'"
+          else:
+            ??? singleSelection "{{option}}" group:choice_{{question.id}}
+          |||
+        <!-- /options loop -->
+        ~~~
+
+        <!-- {{question.hasOther}} resolves to a literal true/false boolean (see note
+             below) before this conditional reaches the parser, so other_{{question.id}}
+             only renders for questions whose data opts into it (Q1, Q3 — not Q2). -->
+        ||| {{question.hasOther}}
+          <!-- other_{{question.id}} is dual-purpose: a free-text fallback answer when
+               a question has no detail trigger, or the specialist-detail answer when
+               question.detailTrigger matches the selected choice (second rule below). -->
+          ??? other_{{question.id}}
+            <!-- otherFieldType picks "text" (Q1) vs "textarea" (Q3) per question data;
+                 textarea height is a style/palette concern (markdownSizePalette's
+                 .defaultTextAreaMinHeight), not something authored here. -->
+            typeOf: {{question.otherFieldType|text}}
+            placeholder: Type your answer...
+            <!-- {{question.required}} resolves to literal "true"/"false" text before
+                 this line reaches the rule parser, which treats bare true/false as
+                 boolean literals rather than field lookups (MarkdownRuleExprParser). -->
+            rule: {{question.required}} && empty(choice_{{question.id}}) && empty(other_{{question.id}}) -> "Please select or enter an answer."
+            <!-- inert for any question without a detailTrigger: choice_{{question.id}}
+                 can never equal the "__none__" fallback, so this rule can't fire. -->
+            rule: choice_{{question.id}} == '{{question.detailTrigger|__none__}}' && empty(other_{{question.id}}) -> "{{question.detailPrompt|N/A}}"
+          ???
+        <!-- /hasOther gate -->
+        |||
+
+        ::: row
+          ||| questionIndex > 1
+          [Previous](action:set:questionIndex=questionIndex - 1){ghost}
+          |||
+          ::: spacer
+          :::
+          ||| $loop.isLast
+            !!! submit_{{question.id}}
+            trigger: submit: surveyDone(choice_{{question.id}}, other_{{question.id}}); set: surveySubmitted = true
+            style: primary
+            ---
+            Submit
+            !!!
+          else:
+            !!! next_{{question.id}}
+            trigger: submit: q{{question.id}}Form(choice_{{question.id}}, other_{{question.id}}); set: questionIndex = questionIndex + 1
+            style: primary
+            ---
+            Next
+            !!!
+          |||
+        <!-- /row: nav buttons -->
+        :::
+      <!-- /card for this question -->
+      :::
+    <!-- /questions loop -->
+    ~~~
+  <!-- /surveySubmitted conditional -->
+  |||
+<!-- /card: surveyVisible -->
+:::

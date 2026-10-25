@@ -1,0 +1,594 @@
+package com.amdui.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.amdui.adaptive.AdaptiveFlexLayout
+import com.amdui.adaptive.AdaptiveVerticalLayout
+import com.amdui.adaptive.MarkdownFlowLayout
+import com.amdui.adaptive.MarkdownGridLayout
+import com.amdui.adaptive.markdownBleedLayout
+import androidx.compose.ui.graphics.luminance
+import com.amdui.adaptive.markdownIgnoreInContainerSizing
+import com.amdui.entity.MarkdownAction
+import com.amdui.entity.MarkdownBlockType
+import com.amdui.entity.MarkdownGroup
+import com.amdui.entity.MarkdownVariable
+import com.amdui.parser.MarkdownRuleExprParser
+import com.amdui.style.LocalIsDarkBackground
+import com.amdui.style.LocalMarkdownTheme
+import com.amdui.style.MarkdownTheme
+
+/**
+ * Dispatcher composable rendering any [MarkdownBlockType] intermediate node.
+ */
+@Composable
+fun MarkdownBlockView(
+    block: MarkdownBlockType,
+    modifier: Modifier = Modifier,
+    state: MutableState<Map<String, MarkdownVariable>>? = null,
+    onAction: ((MarkdownAction) -> Unit)? = null
+) {
+    val theme = LocalMarkdownTheme.current
+    val variables = state?.value ?: emptyMap()
+
+    when (block) {
+        is MarkdownBlockType.Header -> {
+            val (fontSize, fontWeight, textStyle) = when (block.level) {
+                1 -> Triple(28.sp, FontWeight.Bold, MaterialTheme.typography.headlineLarge)
+                2 -> Triple(22.sp, FontWeight.Bold, MaterialTheme.typography.headlineSmall)
+                3 -> Triple(18.sp, FontWeight.SemiBold, MaterialTheme.typography.titleLarge)
+                4 -> Triple(16.sp, FontWeight.SemiBold, MaterialTheme.typography.titleMedium)
+                5 -> Triple(14.sp, FontWeight.Medium, MaterialTheme.typography.titleSmall)
+                else -> Triple(13.sp, FontWeight.Medium, MaterialTheme.typography.labelLarge)
+            }
+
+            Row(
+                modifier = modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MarkdownTextView(
+                    text = block.text,
+                    variables = variables,
+                    fontSize = fontSize,
+                    fontWeight = fontWeight,
+                    style = textStyle,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                if (block.metric != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    MarkdownMetricView(delta = block.metric)
+                }
+            }
+        }
+
+        is MarkdownBlockType.Paragraph -> {
+            MarkdownTextView(
+                text = block.text,
+                variables = variables,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = modifier.fillMaxWidth()
+            )
+        }
+
+        is MarkdownBlockType.GroupBlock -> {
+            renderGroupBlock(block, modifier, state, onAction)
+        }
+
+        is MarkdownBlockType.ActionBlock -> {
+            MarkdownActionView(
+                action = block.action,
+                modifier = modifier,
+                state = state,
+                onAction = onAction
+            )
+        }
+
+        is MarkdownBlockType.InputBlock -> {
+            MarkdownInputView(
+                input = block.input,
+                modifier = modifier,
+                state = state
+            )
+        }
+
+        is MarkdownBlockType.AccordionBlock -> {
+            MarkdownAccordionView(
+                accordion = block.accordion,
+                modifier = modifier,
+                state = state,
+                onAction = onAction
+            )
+        }
+
+        is MarkdownBlockType.ConditionalBlock -> {
+            val isTrue = try {
+                val expr = MarkdownRuleExprParser.parse(block.condition)
+                expr.evaluate(variables)
+            } catch (e: Exception) {
+                false
+            }
+
+            val activeChildren = if (isTrue) block.trueChildren else block.elseChildren
+            if (activeChildren.isNotEmpty()) {
+                Column(modifier = modifier) {
+                    activeChildren.forEachIndexed { idx, child ->
+                        MarkdownBlockView(child, state = state, onAction = onAction)
+                        if (idx < activeChildren.size - 1) {
+                            Spacer(modifier = Modifier.height(theme.dimensions.contentSpacing))
+                        }
+                    }
+                }
+            }
+        }
+
+        is MarkdownBlockType.CodeBlock -> {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(theme.colors.codeBackground)
+                    .border(1.dp, theme.colors.border, RoundedCornerShape(8.dp))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = block.code,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 13.sp,
+                    color = theme.colors.codeText
+                )
+            }
+        }
+
+        is MarkdownBlockType.BlockquoteBlock -> {
+            Row(modifier = modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .background(theme.colors.primary.copy(alpha = 0.5f), RoundedCornerShape(2.dp))
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    for (child in block.children) {
+                        MarkdownBlockView(child, state = state, onAction = onAction)
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+
+        is MarkdownBlockType.ListBlock -> {
+            Column(modifier = modifier.fillMaxWidth()) {
+                block.items.forEachIndexed { index, item ->
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        val marker = if (block.isOrdered) "${(item.number ?: (index + 1))}." else "•"
+                        Text(
+                            text = marker,
+                            fontWeight = FontWeight.Bold,
+                            color = theme.colors.onSurfaceSecondary,
+                            modifier = Modifier.width(24.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            for (child in item.content) {
+                                MarkdownBlockView(child, state = state, onAction = onAction)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        is MarkdownBlockType.TableBlock -> {
+            MarkdownTableView(
+                headers = block.headers,
+                alignments = block.alignments,
+                rows = block.rows,
+                modifier = modifier.markdownIgnoreInContainerSizing()
+            )
+        }
+
+        is MarkdownBlockType.DividerBlock -> {
+            val dividerModifier = if (block.isFullBleed) {
+                modifier.fillMaxWidth().markdownBleedLayout()
+            } else {
+                modifier.fillMaxWidth().markdownIgnoreInContainerSizing()
+            }
+            HorizontalDivider(
+                modifier = dividerModifier,
+                color = theme.colors.divider,
+                thickness = if (block.isFullBleed) 2.dp else 1.dp
+            )
+        }
+
+        is MarkdownBlockType.LoopBlock -> {
+            val listVar = variables[block.dataset]
+            val items = (listVar as? MarkdownVariable.ArrayVal)?.items ?: emptyList()
+
+            Column(modifier = modifier) {
+                for ((idx, item) in items.withIndex()) {
+                    val loopVariables = variables.toMutableMap()
+                    loopVariables[block.alias] = item
+                    val flattened = item.flatten(block.alias)
+                    loopVariables.putAll(flattened)
+                    loopVariables["${block.alias}_index"] = MarkdownVariable.NumberVal(idx.toDouble())
+
+                    // Scoped state copy for iteration
+                    val scopedState = androidx.compose.runtime.remember(item) {
+                        androidx.compose.runtime.mutableStateOf(loopVariables.toMap())
+                    }
+
+                    for (child in block.templateChildren) {
+                        MarkdownBlockView(child, state = scopedState, onAction = onAction)
+                        Spacer(modifier = Modifier.height(theme.dimensions.contentSpacing))
+                    }
+                }
+            }
+        }
+
+        is MarkdownBlockType.ImageBlock -> {
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(theme.colors.surfaceVariant)
+                    .padding(16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "🖼️ ${block.alt.ifEmpty { block.url }}",
+                    fontSize = 13.sp,
+                    color = theme.colors.onSurfaceSecondary
+                )
+            }
+        }
+
+        is MarkdownBlockType.ListItemBlock -> {
+            Column(modifier = modifier) {
+                for (child in block.content) {
+                    MarkdownBlockView(child, state = state, onAction = onAction)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun renderGroupBlock(
+    group: MarkdownBlockType.GroupBlock,
+    modifier: Modifier = Modifier,
+    state: MutableState<Map<String, MarkdownVariable>>? = null,
+    onAction: ((MarkdownAction) -> Unit)? = null
+) {
+    val variables = state?.value ?: emptyMap()
+
+    // Evaluate group-level if condition
+    val ifExpr = group.attributes["if"]
+    if (ifExpr != null) {
+        val isTrue = try {
+            val expr = MarkdownRuleExprParser.parse(ifExpr)
+            expr.evaluate(variables)
+        } catch (_: Exception) {
+            false
+        }
+        if (!isTrue) return
+    }
+
+    // Evaluate group-level unless condition
+    val unlessExpr = group.attributes["unless"]
+    if (unlessExpr != null) {
+        val isTrue = try {
+            val expr = MarkdownRuleExprParser.parse(unlessExpr)
+            expr.evaluate(variables)
+        } catch (_: Exception) {
+            false
+        }
+        if (isTrue) return
+    }
+
+    // Intercept chart container groups
+    if (group.style.isChart) {
+        val colorAttr = (group.attributes["color"] ?: group.attributes["palette"] ?: "").lowercase()
+        val colorMode = when (colorAttr) {
+            "same", "same-color", "samecolor", "single" -> com.amdui.entity.MarkdownChartColorMode.SameColor
+            "monochrome", "mono", "shades" -> com.amdui.entity.MarkdownChartColorMode.Monochrome
+            else -> com.amdui.entity.MarkdownChartColorMode.Standard
+        }
+
+        val selectionVar = group.attributes["selection"] ?: group.attributes["bind"]
+        val triggers = buildList {
+            group.attributes["onSelect"]?.let { s ->
+                addAll(s.split(';').map { it.trim() }.filter { it.isNotEmpty() })
+            }
+            group.attributes["trigger"]?.let { s ->
+                addAll(s.split(';').map { it.trim() }.filter { it.isNotEmpty() })
+            }
+        }
+        val isInteractive = group.attributes["interactive"]?.lowercase() == "true" ||
+            selectionVar != null || triggers.isNotEmpty()
+
+        val tableIndex = group.children.indexOfFirst { it is MarkdownBlockType.TableBlock }
+        if (tableIndex != -1) {
+            val table = group.children[tableIndex] as MarkdownBlockType.TableBlock
+            val chartData = com.amdui.entity.MarkdownChartParser.buildChartData(
+                type = group.style.chartType,
+                colorMode = colorMode,
+                headers = table.headers,
+                rows = table.rows,
+                alignments = table.alignments,
+                selectionVariable = selectionVar,
+                triggers = triggers,
+                isInteractive = isInteractive
+            )
+            if (chartData != null) {
+                val nonTableBlocks = group.children.filterIndexed { index, _ -> index != tableIndex }
+                Column(
+                    modifier = modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (nonTableBlocks.isNotEmpty()) {
+                        for (child in nonTableBlocks) {
+                            MarkdownBlockView(child, state = state, onAction = onAction)
+                        }
+                    }
+                    MarkdownChartView(
+                        data = chartData,
+                        state = state,
+                        onAction = onAction
+                    )
+                }
+                return
+            }
+        }
+    }
+
+    val theme = LocalMarkdownTheme.current
+
+    val rawBgImage = group.bgImage ?: group.attributes["bg-image"] ?: group.attributes["bgImage"] ?: group.attributes["bg_image"]
+    val resolvedBgImage = rawBgImage?.let { resolveInterpolation(it, variables).trim().trim('"', '\'') }?.takeIf { it.isNotEmpty() }
+    val hasBgImage = resolvedBgImage != null
+    val isHero = group.style == MarkdownGroup.Style.Hero
+
+    val cornerRadius = when {
+        isHero -> 0.dp
+        group.style is MarkdownGroup.Style.Card ||
+        group.style is MarkdownGroup.Style.PositiveCard ||
+        group.style is MarkdownGroup.Style.NegativeCard ||
+        group.style is MarkdownGroup.Style.NeutralCard -> theme.dimensions.cardCornerRadius
+        hasBgImage -> theme.dimensions.cardCornerRadius
+        else -> 0.dp
+    }
+    val shape = RoundedCornerShape(cornerRadius)
+
+    val (styleModifier, paddingHorizontal, paddingVertical) = when (group.style) {
+        MarkdownGroup.Style.Card -> Triple(
+            Modifier
+                .clip(shape)
+                .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.border, shape)
+                .background(theme.colors.surface),
+            theme.dimensions.compactCardPaddingHorizontal,
+            theme.dimensions.compactCardPaddingVertical
+        )
+        MarkdownGroup.Style.PositiveCard -> Triple(
+            Modifier
+                .clip(shape)
+                .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.positiveBorder, shape)
+                .background(theme.colors.positiveBackground),
+            theme.dimensions.compactCardPaddingHorizontal,
+            theme.dimensions.compactCardPaddingVertical
+        )
+        MarkdownGroup.Style.NegativeCard -> Triple(
+            Modifier
+                .clip(shape)
+                .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.negativeBorder, shape)
+                .background(theme.colors.negativeBackground),
+            theme.dimensions.compactCardPaddingHorizontal,
+            theme.dimensions.compactCardPaddingVertical
+        )
+        MarkdownGroup.Style.NeutralCard -> Triple(
+            Modifier
+                .clip(shape)
+                .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.neutralBorder, shape)
+                .background(theme.colors.neutralBackground),
+            theme.dimensions.compactCardPaddingHorizontal,
+            theme.dimensions.compactCardPaddingVertical
+        )
+        MarkdownGroup.Style.Hero -> Triple(
+            Modifier
+                .markdownBleedLayout()
+                .fillMaxWidth()
+                .clip(shape)
+                .background(theme.colors.surfaceVariant),
+            20.dp,
+            24.dp
+        )
+        is MarkdownGroup.Style.Spacer -> {
+            Spacer(modifier = Modifier.height(group.style.sizeDp.dp))
+            return
+        }
+        else -> Triple(
+            if (hasBgImage) Modifier.clip(shape).border(1.dp, Color.White.copy(alpha = 0.25f), shape).background(theme.colors.surface) else Modifier,
+            if (hasBgImage) theme.dimensions.compactCardPaddingHorizontal else 0.dp,
+            if (hasBgImage) theme.dimensions.compactCardPaddingVertical else 0.dp
+        )
+    }
+
+    val minHeightModifier = if (hasBgImage) {
+        Modifier.defaultMinSize(minHeight = if (isHero) 200.dp else 120.dp)
+    } else Modifier
+
+    val finalBoxModifier = modifier
+        .then(styleModifier)
+        .then(minHeightModifier)
+
+    val parentIsDark = LocalIsDarkBackground.current
+    val isLightOverlay = (group.attributes["overlay"] ?: group.attributes["scrim"]) == "light"
+    val groupIsDark = when {
+        hasBgImage -> !isLightOverlay
+        group.style is MarkdownGroup.Style.Card -> theme.colors.surface.luminance() < 0.5f
+        group.style is MarkdownGroup.Style.PositiveCard -> theme.colors.positiveBackground.luminance() < 0.5f
+        group.style is MarkdownGroup.Style.NegativeCard -> theme.colors.negativeBackground.luminance() < 0.5f
+        group.style is MarkdownGroup.Style.NeutralCard -> theme.colors.neutralBackground.luminance() < 0.5f
+        group.style is MarkdownGroup.Style.Hero -> if (hasBgImage) !isLightOverlay else theme.colors.surfaceVariant.luminance() < 0.5f
+        else -> parentIsDark
+    }
+
+    val effectiveTheme = if (groupIsDark) {
+        theme.copy(
+            colors = theme.colors.copy(
+                onSurface = Color.White,
+                onSurfaceSecondary = Color(0xFFE5E7EB),
+                primary = Color(0xFF93C5FD),
+                border = Color.White.copy(alpha = 0.25f),
+                divider = Color.White.copy(alpha = 0.25f)
+            )
+        )
+    } else if (parentIsDark && !groupIsDark) {
+        MarkdownTheme().colors.let { defaultColors ->
+            theme.copy(
+                colors = theme.colors.copy(
+                    onSurface = defaultColors.onSurface,
+                    onSurfaceSecondary = defaultColors.onSurfaceSecondary,
+                    primary = defaultColors.primary,
+                    border = defaultColors.border,
+                    divider = defaultColors.divider
+                )
+            )
+        }
+    } else theme
+
+    Box(modifier = finalBoxModifier) {
+        if (resolvedBgImage != null) {
+            AsyncImage(
+                model = resolvedBgImage,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize()
+            )
+            val scrimColor = if (isLightOverlay) Color.White.copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.45f)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(scrimColor)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = paddingHorizontal, vertical = paddingVertical)
+        ) {
+            CompositionLocalProvider(
+                LocalMarkdownTheme provides effectiveTheme,
+                LocalContentColor provides (if (groupIsDark) Color.White else effectiveTheme.colors.onSurface),
+                LocalIsDarkBackground provides groupIsDark
+            ) {
+                // Apply Layout container
+                when (group.layout) {
+                    MarkdownGroup.Layout.Column -> {
+                        AdaptiveVerticalLayout(spacing = theme.dimensions.contentSpacing) {
+                            for (child in group.children) {
+                                MarkdownBlockView(child, state = state, onAction = onAction)
+                            }
+                        }
+                    }
+
+                    MarkdownGroup.Layout.Grid -> {
+                        val cols = group.attributes["columns"]?.toIntOrNull()
+                        MarkdownGridLayout(
+                            columns = cols,
+                            spacing = theme.dimensions.contentSpacing,
+                            minCellWidth = theme.dimensions.gridMinCellWidth
+                        ) {
+                            for (child in group.children) {
+                                MarkdownBlockView(child, state = state, onAction = onAction)
+                            }
+                        }
+                    }
+
+                    MarkdownGroup.Layout.Auto -> {
+                        AdaptiveFlexLayout(spacing = theme.dimensions.contentSpacing) {
+                            for (child in group.children) {
+                                MarkdownBlockView(child, state = state, onAction = onAction)
+                            }
+                        }
+                    }
+
+                    MarkdownGroup.Layout.Flow -> {
+                        MarkdownFlowLayout(
+                            horizontalSpacing = 8.dp,
+                            verticalSpacing = 8.dp
+                        ) {
+                            for (child in group.children) {
+                                MarkdownBlockView(child, state = state, onAction = onAction)
+                            }
+                        }
+                    }
+
+                    MarkdownGroup.Layout.Carousel -> {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth().markdownIgnoreInContainerSizing(),
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.dimensions.contentSpacing)
+                        ) {
+                            items(group.children) { child ->
+                                MarkdownBlockView(child, state = state, onAction = onAction)
+                            }
+                        }
+                    }
+
+                    MarkdownGroup.Layout.Row -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.dimensions.contentSpacing)
+                        ) {
+                            val nonSpacerCount = group.children.count { !(it is MarkdownBlockType.GroupBlock && it.style is MarkdownGroup.Style.Spacer) }
+                            for (child in group.children) {
+                                if (child is MarkdownBlockType.GroupBlock && child.style is MarkdownGroup.Style.Spacer) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                } else if (child is MarkdownBlockType.GroupBlock || child is MarkdownBlockType.InputBlock || nonSpacerCount > 1) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        MarkdownBlockView(child, state = state, onAction = onAction)
+                                    }
+                                } else {
+                                    MarkdownBlockView(child, state = state, onAction = onAction)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

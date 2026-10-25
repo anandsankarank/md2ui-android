@@ -1,0 +1,356 @@
+package com.amdui.parser.handlers
+
+import com.amdui.entity.MarkdownInput
+import com.amdui.entity.MarkdownTag
+import com.amdui.entity.MarkdownVariable
+import com.amdui.parser.MarkdownFinalizableHandler
+import com.amdui.parser.MarkdownLineHandler
+import com.amdui.parser.MarkdownParserContext
+import com.amdui.parser.MarkdownResettableHandler
+import kotlin.math.abs
+
+/**
+ * Handles interactive form inputs (`??? id: text ... ???` and single-line shorthand `??? widget "Label" group:name`). Priority: 5.
+ */
+class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler {
+    override val priority: Int = 6
+
+    private var inInputBlock = false
+    private var inputId = ""
+    private var inputType = MarkdownInput.InputType.Text
+    private var label: String? = null
+    private var placeholder: String? = null
+    private var defaultValue: MarkdownVariable? = null
+    private var isSecure = false
+    private var isRequired = false
+    private var requiredMessage: String? = null
+    private var ruleExpression: String? = null
+    private var helperNotes: String? = null
+    private var notesPanelId: String? = null
+    private var options = mutableListOf<MarkdownInput.Option>()
+    private var min: Double? = null
+    private var max: Double? = null
+    private var step: Double? = null
+    private val attributes = mutableMapOf<String, String>()
+    private var inBody = false
+    private val bodyLines = mutableListOf<String>()
+
+    override fun reset() {
+        inInputBlock = false
+        inputId = ""
+        inputType = MarkdownInput.InputType.Text
+        label = null
+        placeholder = null
+        defaultValue = null
+        isSecure = false
+        isRequired = false
+        requiredMessage = null
+        ruleExpression = null
+        helperNotes = null
+        notesPanelId = null
+        options.clear()
+        min = null
+        max = null
+        step = null
+        attributes.clear()
+        inBody = false
+        bodyLines.clear()
+    }
+
+    override fun finalize(context: MarkdownParserContext) {
+        if (inInputBlock) {
+            inInputBlock = false
+            emitInput(context)
+        }
+        reset()
+    }
+
+    override fun claims(line: String, context: MarkdownParserContext): Boolean {
+        val trimmed = line.trim()
+        return inInputBlock || trimmed.startsWith("???")
+    }
+
+    override fun handle(line: String, context: MarkdownParserContext) {
+        val trimmed = line.trim()
+
+        // Multi-line closing
+        if (inInputBlock && trimmed == "???") {
+            inInputBlock = false
+            emitInput(context)
+            return
+        }
+
+        // Single-line bounded: ??? id "Label" ???
+        if (!inInputBlock && trimmed.startsWith("???") && trimmed.endsWith("???") && trimmed.length > 6) {
+            val spec = trimmed.substring(3, trimmed.length - 3).trim()
+            reset()
+            parseSingleLine(spec)
+            emitInput(context)
+            return
+        }
+
+        // Multi-line block opening or single-line declaration
+        if (!inInputBlock && trimmed.startsWith("???") && trimmed.length > 3) {
+            val spec = trimmed.substring(3).trim()
+            reset()
+
+            // Check if it's single line shorthand: ??? widget "Label" group:...
+            if (isSingleLineDeclaration(spec)) {
+                parseSingleLine(spec)
+                emitInput(context)
+                return
+            }
+
+            inInputBlock = true
+            parseHeader(spec)
+            return
+        }
+
+        // Inside multi-line input block
+        if (inInputBlock) {
+            if (trimmed == "---") {
+                inBody = true
+                return
+            }
+            if (inBody) {
+                bodyLines.add(line)
+            } else {
+                parseBodyLine(trimmed)
+            }
+        }
+    }
+
+    private fun tokenize(input: String): List<String> {
+        val tokens = mutableListOf<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        var quoteChar = '"'
+        var bracketDepth = 0
+
+        for (ch in input) {
+            if ((ch == '"' || ch == '\'') && (!inQuotes || ch == quoteChar)) {
+                inQuotes = !inQuotes
+                quoteChar = ch
+                current.append(ch)
+            } else if (ch == '[' && !inQuotes) {
+                bracketDepth++
+                current.append(ch)
+            } else if (ch == ']' && !inQuotes) {
+                if (bracketDepth > 0) bracketDepth--
+                current.append(ch)
+            } else if (ch.isWhitespace() && !inQuotes && bracketDepth == 0) {
+                if (current.isNotEmpty()) {
+                    tokens.add(current.toString())
+                    current.clear()
+                }
+            } else {
+                current.append(ch)
+            }
+        }
+        if (current.isNotEmpty()) tokens.add(current.toString())
+        return tokens
+    }
+
+    private fun isSingleLineDeclaration(spec: String): Boolean {
+        val tokens = tokenize(spec)
+        // If it's a single token, it's a standard multi-line opener (e.g. `??? username`)
+        if (tokens.size <= 1) return false
+
+        // If it's "id: typeOf", it's a multi-line header
+        if (tokens.size == 2 && tokens[0].endsWith(":") && !tokens[1].contains(":") && !tokens[1].contains("=") && !tokens[1].startsWith("\"") && !tokens[1].startsWith("'")) {
+            return false
+        }
+
+        // Single line declaration has a quoted label or attributes (like group:, placeholder=, etc.)
+        return spec.contains('"') || spec.contains('\'') || spec.contains("group:") || spec.contains("placeholder=") || spec.contains("default=")
+    }
+
+    private fun parseHeader(spec: String) {
+        val parts = spec.split(':')
+        if (parts.size >= 2) {
+            inputId = parts[0].trim()
+            inputType = MarkdownInput.InputType.fromString(parts[1].trim())
+        } else {
+            val spaceParts = spec.split(Regex("""\s+"""))
+            inputId = spaceParts.firstOrNull() ?: "input"
+            if (spaceParts.size > 1) {
+                inputType = MarkdownInput.InputType.fromString(spaceParts[1])
+            }
+        }
+    }
+
+    private fun parseSingleLine(spec: String) {
+        val tokens = tokenize(spec)
+        val knownWidgets = setOf(
+            "text", "textarea", "slider", "toggle", "datepicker", "selections",
+            "singleselection", "segmented", "radio", "checkbox"
+        )
+        val knownValueTypes = setOf(
+            "string", "email", "phone", "number", "decimal", "date", "boolean"
+        )
+
+        var explicitType: String? = null
+        var explicitValueType: String? = null
+
+        for (token in tokens) {
+            val lower = token.lowercase()
+            if (token.contains(':')) {
+                val colonIdx = token.indexOf(':')
+                val prefix = token.substring(0, colonIdx)
+                val suffix = token.substring(colonIdx + 1)
+                val cleanVal = suffix.trim().trim('"', '\'')
+                val k = prefix.lowercase()
+                when (k) {
+                    "id" -> inputId = cleanVal
+                    "typeof", "input" -> explicitType = cleanVal
+                    "type" -> explicitValueType = cleanVal
+                    "label" -> label = cleanVal
+                    "placeholder" -> placeholder = cleanVal
+                    "secure" -> isSecure = cleanVal.equals("true", ignoreCase = true)
+                    "required" -> {
+                        isRequired = true
+                        if (cleanVal.isNotEmpty() && !cleanVal.equals("true", ignoreCase = true)) {
+                            requiredMessage = cleanVal
+                        }
+                    }
+                    "rule" -> ruleExpression = cleanVal
+                    "group" -> attributes["group"] = cleanVal
+                    "default" -> defaultValue = MarkdownVariable.from(cleanVal)
+                    "options" -> {
+                        val optsStr = cleanVal.trim('[', ']')
+                        options = optsStr.split(',').map { it.trim().trim('"', '\'') }
+                            .map { MarkdownInput.Option(it, it) }.toMutableList()
+                    }
+                    else -> attributes[k] = cleanVal
+                }
+            } else if (token.contains('=')) {
+                val k = token.substringBefore('=').lowercase()
+                val cleanVal = token.substringAfter('=').trim().trim('"', '\'')
+                when (k) {
+                    "id" -> inputId = cleanVal
+                    "typeof", "input" -> explicitType = cleanVal
+                    "placeholder" -> placeholder = cleanVal
+                    "group" -> attributes["group"] = cleanVal
+                    else -> attributes[k] = cleanVal
+                }
+            } else if ((token.startsWith("\"") && token.endsWith("\"")) || (token.startsWith("'") && token.endsWith("'"))) {
+                label = token.substring(1, token.length - 1)
+            } else if (lower == "required") {
+                isRequired = true
+            } else if (lower == "secure" || lower == "password") {
+                isSecure = true
+                if (explicitType == null) explicitType = "text"
+            } else if (knownWidgets.contains(lower)) {
+                if (explicitType == null) explicitType = lower
+            } else if (knownValueTypes.contains(lower)) {
+                if (explicitValueType == null) explicitValueType = lower
+            } else if (inputId.isEmpty()) {
+                inputId = token
+            }
+        }
+
+        if (inputId.isEmpty()) {
+            if (!label.isNullOrEmpty()) {
+                inputId = label!!.lowercase().replace(" ", "_")
+            } else {
+                inputId = "input_${abs(spec.hashCode())}"
+            }
+        }
+
+        val finalTypeStr = explicitType ?: explicitValueType ?: "text"
+        inputType = MarkdownInput.InputType.fromString(finalTypeStr)
+    }
+
+    private fun parseBodyLine(line: String) {
+        val trimmed = line.trim()
+        val lower = trimmed.lowercase()
+        when {
+            lower.startsWith("typeof:") -> inputType = MarkdownInput.InputType.fromString(trimmed.substringAfter(':').trim())
+            lower.startsWith("input:") -> inputType = MarkdownInput.InputType.fromString(trimmed.substringAfter(':').trim())
+            lower.startsWith("type:") -> {
+                val v = trimmed.substringAfter(':').trim().trim('"', '\'')
+                attributes["type"] = v
+                val inferred = MarkdownInput.InputType.fromString(v)
+                if (inferred != MarkdownInput.InputType.Text || v.lowercase() == "text") {
+                    inputType = inferred
+                }
+            }
+            lower.startsWith("label:") -> label = trimmed.substringAfter(':').trim().trim('"', '\'')
+            lower.startsWith("placeholder:") -> placeholder = trimmed.substringAfter(':').trim().trim('"', '\'')
+            lower.startsWith("style:") -> {
+                val v = trimmed.substringAfter(':').trim().trim('"', '\'')
+                attributes["style"] = v
+            }
+            lower.startsWith("secure:") -> isSecure = trimmed.substringAfter(':').trim().toBoolean()
+            lower.startsWith("required:") -> {
+                isRequired = true
+                val msg = trimmed.substringAfter(':').trim()
+                if (msg.isNotEmpty() && !msg.equals("true", ignoreCase = true)) {
+                    requiredMessage = msg.trim('"', '\'')
+                }
+            }
+            lower == "required" -> isRequired = true
+            lower == "secure" || lower == "password" -> isSecure = true
+            lower.startsWith("rule:") -> ruleExpression = trimmed.substringAfter(':').trim()
+            lower.startsWith("notes:") -> {
+                val n = trimmed.substringAfter(':').trim()
+                if (n.startsWith(">>>")) notesPanelId = n.substring(3).trim() else helperNotes = n
+            }
+            lower.startsWith("options:") -> {
+                val optsStr = trimmed.substringAfter(':').trim().trim('[', ']')
+                options = optsStr.split(',').map { it.trim().trim('"', '\'') }.map { MarkdownInput.Option(it, it) }.toMutableList()
+            }
+            lower.startsWith("min:") -> min = trimmed.substringAfter(':').trim().toDoubleOrNull()
+            lower.startsWith("max:") -> max = trimmed.substringAfter(':').trim().toDoubleOrNull()
+            lower.startsWith("step:") -> step = trimmed.substringAfter(':').trim().toDoubleOrNull()
+            trimmed.contains(':') -> {
+                val k = trimmed.substringBefore(':').trim()
+                val v = trimmed.substringAfter(':').trim().trim('"', '\'')
+                attributes[k] = v
+            }
+            else -> {
+                val inferred = MarkdownInput.InputType.fromString(lower)
+                if (inferred != MarkdownInput.InputType.Text) {
+                    inputType = inferred
+                }
+            }
+        }
+    }
+
+    private fun emitInput(context: MarkdownParserContext) {
+        val effectiveLabel = label ?: if (bodyLines.isNotEmpty()) {
+            if (bodyLines.size == 1) {
+                bodyLines[0].trim().removeSurrounding("**").trim()
+            } else {
+                bodyLines.joinToString("\n").trim()
+            }
+        } else null
+
+        val effectiveNotes = helperNotes ?: if (label != null && bodyLines.isNotEmpty()) {
+            bodyLines.joinToString("\n").trim()
+        } else null
+
+        val input = MarkdownInput(
+            id = inputId.ifEmpty { "input_${context.currentLineNumber}" },
+            type = inputType,
+            label = effectiveLabel,
+            placeholder = placeholder,
+            defaultValue = defaultValue,
+            isSecure = isSecure,
+            isRequired = isRequired,
+            requiredMessage = requiredMessage,
+            ruleExpression = ruleExpression,
+            options = options,
+            min = min,
+            max = max,
+            step = step,
+            helperNotes = effectiveNotes,
+            notesPanelId = notesPanelId,
+            style = attributes["style"],
+            attributes = attributes.toMap()
+        )
+        val tag = MarkdownTag.Input(input)
+        context.startElement(tag)
+        context.endElement(tag)
+    }
+}

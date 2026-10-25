@@ -1,0 +1,692 @@
+package com.amdui.ui
+
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
+import com.amdui.entity.MarkdownVariable
+import com.amdui.style.LocalMarkdownTheme
+
+/**
+ * Rich text composable with inline markdown parsing and {{key}} interpolation (ADR 009).
+ */
+@Composable
+fun MarkdownTextView(
+    text: String,
+    modifier: Modifier = Modifier,
+    variables: Map<String, MarkdownVariable> = emptyMap(),
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontWeight: FontWeight? = null,
+    style: TextStyle = LocalTextStyle.current
+) {
+    val theme = LocalMarkdownTheme.current
+    val interpolated = resolveInterpolation(text, variables)
+    val annotated = parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
+
+    Text(
+        text = annotated,
+        modifier = modifier,
+        color = if (color != Color.Unspecified) color else theme.colors.onSurface,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        style = style
+    )
+}
+
+/**
+ * Replaces `{{key}}` and `{{obj.field}}` with runtime variable values.
+ */
+fun resolveInterpolation(
+    raw: String,
+    variables: Map<String, MarkdownVariable>,
+    forTemplate: Boolean = false
+): String {
+    if (!raw.contains("{{")) return raw
+
+    val regex = Regex("""\{\{([^}]+)\}\}""")
+    return regex.replace(raw) { matchResult ->
+        val inside = matchResult.groupValues[1].trim()
+        val parts = inside.split('|')
+        val key = parts[0].trim()
+        val fallback = if (parts.size > 1) parts[1].trim().ifEmpty { null } else null
+        var variable = variables[key]
+
+        // Resolve path subscript like tasks[task-1].isCompleted
+        if (variable == null && key.contains('[') && key.contains(']')) {
+            variable = com.amdui.parser.MarkdownArrayActionEngine.resolvePath(key, variables)
+        }
+
+        // Resolve .completedCount / .pendingCount / .count / .length on key if not directly found
+        if (variable == null) {
+            val lower = key.lowercase()
+            if (lower.endsWith(".completedcount")) {
+                val targetKey = key.dropLast(15)
+                val target = variables[targetKey]
+                if (target is MarkdownVariable.ArrayVal) {
+                    val c = target.items.count { item ->
+                        if (item is MarkdownVariable.ObjectVal) {
+                            val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
+                            return@count v?.asBoolean() == true
+                        }
+                        false
+                    }
+                    variable = MarkdownVariable.NumberVal(c.toDouble())
+                }
+            } else if (lower.endsWith(".pendingcount")) {
+                val targetKey = key.dropLast(13)
+                val target = variables[targetKey]
+                if (target is MarkdownVariable.ArrayVal) {
+                    val c = target.items.count { item ->
+                        if (item is MarkdownVariable.ObjectVal) {
+                            val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
+                            return@count v?.asBoolean() == false
+                        }
+                        false
+                    }
+                    variable = MarkdownVariable.NumberVal(c.toDouble())
+                }
+            } else if (lower.endsWith(".count") || lower.endsWith(".length")) {
+                val targetKey = key.substringBeforeLast('.')
+                val target = variables[targetKey]
+                val count = when (target) {
+                    is MarkdownVariable.ArrayVal -> target.items.size
+                    is MarkdownVariable.ObjectVal -> target.properties.size
+                    is MarkdownVariable.StringVal -> target.value.length
+                    else -> null
+                }
+                if (count != null) {
+                    variable = MarkdownVariable.NumberVal(count.toDouble())
+                }
+            } else if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(key)) {
+                val eval = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(key, variables)
+                if (eval != null) {
+                    variable = MarkdownVariable.NumberVal(eval)
+                }
+            }
+        }
+
+        // If variable is StringVal referencing metrics or arithmetic expression
+        if (variable is MarkdownVariable.StringVal) {
+            val vStr = variable.value.trim()
+            val lower = vStr.lowercase()
+            if (lower.endsWith(".completedcount")) {
+                val targetKey = vStr.dropLast(15)
+                val target = variables[targetKey]
+                if (target is MarkdownVariable.ArrayVal) {
+                    val c = target.items.count { item ->
+                        if (item is MarkdownVariable.ObjectVal) {
+                            val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
+                            return@count v?.asBoolean() == true
+                        }
+                        false
+                    }
+                    variable = MarkdownVariable.NumberVal(c.toDouble())
+                }
+            } else if (lower.endsWith(".pendingcount")) {
+                val targetKey = vStr.dropLast(13)
+                val target = variables[targetKey]
+                if (target is MarkdownVariable.ArrayVal) {
+                    val c = target.items.count { item ->
+                        if (item is MarkdownVariable.ObjectVal) {
+                            val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
+                            return@count v?.asBoolean() == false
+                        }
+                        false
+                    }
+                    variable = MarkdownVariable.NumberVal(c.toDouble())
+                }
+            } else if (lower.endsWith(".count") || lower.endsWith(".length")) {
+                val targetKey = vStr.substringBeforeLast('.')
+                val target = variables[targetKey]
+                val count = when (target) {
+                    is MarkdownVariable.ArrayVal -> target.items.size
+                    is MarkdownVariable.ObjectVal -> target.properties.size
+                    is MarkdownVariable.StringVal -> target.value.length
+                    else -> null
+                }
+                if (count != null) {
+                    variable = MarkdownVariable.NumberVal(count.toDouble())
+                }
+            } else if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(vStr)) {
+                val eval = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(vStr, variables)
+                if (eval != null) {
+                    variable = MarkdownVariable.NumberVal(eval)
+                }
+            }
+        }
+
+        if (variable != null) {
+            if (forTemplate) variable.interpolationValue() else variable.asString()
+        } else if (fallback != null) {
+            fallback
+        } else {
+            matchResult.value
+        }
+    }
+}
+
+/**
+ * Parses bold, italic, bold+italic, inline code, links, strikethrough, underline,
+ * superscript, subscript, and custom color styles into an [AnnotatedString].
+ */
+fun parseInlineMarkdown(
+    text: String,
+    linkColor: Color,
+    codeBgColor: Color,
+    codeTextColor: Color
+): AnnotatedString {
+    return buildAnnotatedString {
+        appendInlineMarkdown(text, linkColor, codeBgColor, codeTextColor)
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(
+    text: String,
+    linkColor: Color,
+    codeBgColor: Color,
+    codeTextColor: Color
+) {
+    var cursor = 0
+    val len = text.length
+
+    val openTokens = mutableListOf<String>()
+    val boldStarts = mutableListOf<Int>()
+    val italicStarts = mutableListOf<Int>()
+    val strikeStarts = mutableListOf<Int>()
+    val underlineStarts = mutableListOf<Int>()
+    val superStarts = mutableListOf<Int>()
+    val subStarts = mutableListOf<Int>()
+    val customStyleStarts = mutableListOf<Pair<Int, SpanStyle>>()
+
+    while (cursor < len) {
+        val remainder = text.substring(cursor)
+
+        // 1. Inline code: `code` or ``code``
+        if (text[cursor] == '`') {
+            var openCount = 0
+            while (cursor + openCount < len && text[cursor + openCount] == '`') {
+                openCount++
+            }
+            var search = cursor + openCount
+            var foundClose = -1
+            while (search < len) {
+                if (text[search] == '`') {
+                    var closeCount = 0
+                    while (search + closeCount < len && text[search + closeCount] == '`') {
+                        closeCount++
+                    }
+                    if (closeCount == openCount) {
+                        foundClose = search
+                        break
+                    }
+                    search += closeCount
+                } else {
+                    search++
+                }
+            }
+            if (foundClose != -1) {
+                val codeText = text.substring(cursor + openCount, foundClose)
+                val start = length
+                append(codeText)
+                addStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        background = codeBgColor,
+                        color = codeTextColor
+                    ),
+                    start,
+                    length
+                )
+                cursor = foundClose + openCount
+                continue
+            }
+        }
+
+        // 2. Links: [label](url)
+        if (text[cursor] == '[') {
+            val closeBracket = text.indexOf(']', cursor + 1)
+            if (closeBracket != -1 && closeBracket + 1 < len && text[closeBracket + 1] == '(') {
+                val closeParen = text.indexOf(')', closeBracket + 2)
+                if (closeParen != -1) {
+                    val label = text.substring(cursor + 1, closeBracket)
+                    val url = text.substring(closeBracket + 2, closeParen)
+                    val start = length
+                    appendInlineMarkdown(label, linkColor, codeBgColor, codeTextColor)
+                    val end = length
+                    addStyle(
+                        SpanStyle(
+                            color = linkColor,
+                            textDecoration = TextDecoration.Underline
+                        ),
+                        start,
+                        end
+                    )
+                    addStringAnnotation(tag = "URL", annotation = url, start = start, end = end)
+                    cursor = closeParen + 1
+                    continue
+                }
+            }
+        }
+
+        // 3. Strikethrough: ~~text~~
+        if (remainder.startsWith("~~")) {
+            val isOpen = openTokens.contains("~~")
+            val canClose = cursor > 0 && !text[cursor - 1].isWhitespace()
+            if (isOpen && canClose) {
+                if (strikeStarts.isNotEmpty()) {
+                    val start = strikeStarts.removeAt(strikeStarts.size - 1)
+                    addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), start, length)
+                }
+                openTokens.remove("~~")
+                cursor += 2
+                continue
+            } else if (!isOpen && cursor + 2 < len && !text[cursor + 2].isWhitespace() && hasCloser(text, cursor + 2, "~~")) {
+                strikeStarts.add(length)
+                openTokens.add("~~")
+                cursor += 2
+                continue
+            }
+        }
+
+        // 4. Underline: ++text++
+        if (remainder.startsWith("++")) {
+            val isOpen = openTokens.contains("++")
+            val canClose = cursor > 0 && !text[cursor - 1].isWhitespace()
+            if (isOpen && canClose) {
+                if (underlineStarts.isNotEmpty()) {
+                    val start = underlineStarts.removeAt(underlineStarts.size - 1)
+                    addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, length)
+                }
+                openTokens.remove("++")
+                cursor += 2
+                continue
+            } else if (!isOpen && cursor + 2 < len && !text[cursor + 2].isWhitespace() && hasCloser(text, cursor + 2, "++")) {
+                underlineStarts.add(length)
+                openTokens.add("++")
+                cursor += 2
+                continue
+            }
+        }
+
+        // 5. Asterisk variants: ***, **, *
+        if (remainder.startsWith("***")) {
+            val boldOpen = openTokens.contains("**")
+            val italicOpen = openTokens.contains("*")
+            val canClose = cursor > 0 && !text[cursor - 1].isWhitespace()
+            if (boldOpen && italicOpen && canClose) {
+                if (italicStarts.isNotEmpty()) {
+                    val startItalic = italicStarts.removeAt(italicStarts.size - 1)
+                    addStyle(SpanStyle(fontStyle = FontStyle.Italic), startItalic, length)
+                }
+                if (boldStarts.isNotEmpty()) {
+                    val startBold = boldStarts.removeAt(boldStarts.size - 1)
+                    addStyle(SpanStyle(fontWeight = FontWeight.Bold), startBold, length)
+                }
+                openTokens.remove("*")
+                openTokens.remove("**")
+                cursor += 3
+                continue
+            } else if (!boldOpen && !italicOpen && cursor + 3 < len && !text[cursor + 3].isWhitespace() && hasCloser(text, cursor + 3, "***")) {
+                italicStarts.add(length)
+                boldStarts.add(length)
+                openTokens.add("*")
+                openTokens.add("**")
+                cursor += 3
+                continue
+            }
+        }
+
+        if (remainder.startsWith("**") && !remainder.startsWith("***")) {
+            val isOpen = openTokens.contains("**")
+            val canClose = cursor > 0 && !text[cursor - 1].isWhitespace()
+            if (isOpen && canClose) {
+                if (boldStarts.isNotEmpty()) {
+                    val startBold = boldStarts.removeAt(boldStarts.size - 1)
+                    addStyle(SpanStyle(fontWeight = FontWeight.Bold), startBold, length)
+                }
+                openTokens.remove("**")
+                cursor += 2
+                continue
+            } else if (!isOpen && cursor + 2 < len && !text[cursor + 2].isWhitespace() && hasCloser(text, cursor + 2, "**")) {
+                boldStarts.add(length)
+                openTokens.add("**")
+                cursor += 2
+                continue
+            }
+        }
+
+        if (remainder.startsWith("*") && !remainder.startsWith("**")) {
+            val isOpen = openTokens.contains("*")
+            val canClose = cursor > 0 && !text[cursor - 1].isWhitespace()
+            if (isOpen && canClose) {
+                if (italicStarts.isNotEmpty()) {
+                    val startItalic = italicStarts.removeAt(italicStarts.size - 1)
+                    addStyle(SpanStyle(fontStyle = FontStyle.Italic), startItalic, length)
+                }
+                openTokens.remove("*")
+                cursor += 1
+                continue
+            } else if (!isOpen && cursor + 1 < len && !text[cursor + 1].isWhitespace() && hasCloser(text, cursor + 1, "*")) {
+                italicStarts.add(length)
+                openTokens.add("*")
+                cursor += 1
+                continue
+            }
+        }
+
+        // 6. Underscore variants: ___, __, _ (with flanking rules to protect snake_case)
+        if (remainder.startsWith("___")) {
+            val canOpen = !isWordCharBefore(text, cursor) && !isWhitespaceAfter(text, cursor, 3)
+            val canClose = !isWordCharAfter(text, cursor, 3) && (cursor > 0 && !text[cursor - 1].isWhitespace())
+            val boldOpen = openTokens.contains("__")
+            val italicOpen = openTokens.contains("_")
+            if (boldOpen && italicOpen && canClose) {
+                if (italicStarts.isNotEmpty()) {
+                    val startItalic = italicStarts.removeAt(italicStarts.size - 1)
+                    addStyle(SpanStyle(fontStyle = FontStyle.Italic), startItalic, length)
+                }
+                if (boldStarts.isNotEmpty()) {
+                    val startBold = boldStarts.removeAt(boldStarts.size - 1)
+                    addStyle(SpanStyle(fontWeight = FontWeight.Bold), startBold, length)
+                }
+                openTokens.remove("_")
+                openTokens.remove("__")
+                cursor += 3
+                continue
+            } else if (!boldOpen && !italicOpen && canOpen && hasCloser(text, cursor + 3, "___")) {
+                italicStarts.add(length)
+                boldStarts.add(length)
+                openTokens.add("_")
+                openTokens.add("__")
+                cursor += 3
+                continue
+            }
+        }
+
+        if (remainder.startsWith("__") && !remainder.startsWith("___")) {
+            val canOpen = !isWordCharBefore(text, cursor) && !isWhitespaceAfter(text, cursor, 2)
+            val canClose = !isWordCharAfter(text, cursor, 2) && (cursor > 0 && !text[cursor - 1].isWhitespace())
+            val isOpen = openTokens.contains("__")
+            if (isOpen && canClose) {
+                if (boldStarts.isNotEmpty()) {
+                    val startBold = boldStarts.removeAt(boldStarts.size - 1)
+                    addStyle(SpanStyle(fontWeight = FontWeight.Bold), startBold, length)
+                }
+                openTokens.remove("__")
+                cursor += 2
+                continue
+            } else if (!isOpen && canOpen && hasCloser(text, cursor + 2, "__")) {
+                boldStarts.add(length)
+                openTokens.add("__")
+                cursor += 2
+                continue
+            }
+        }
+
+        if (remainder.startsWith("_") && !remainder.startsWith("__")) {
+            val canOpen = !isWordCharBefore(text, cursor) && !isWhitespaceAfter(text, cursor, 1)
+            val canClose = !isWordCharAfter(text, cursor, 1) && (cursor > 0 && !text[cursor - 1].isWhitespace())
+            val isOpen = openTokens.contains("_")
+            if (isOpen && canClose) {
+                if (italicStarts.isNotEmpty()) {
+                    val startItalic = italicStarts.removeAt(italicStarts.size - 1)
+                    addStyle(SpanStyle(fontStyle = FontStyle.Italic), startItalic, length)
+                }
+                openTokens.remove("_")
+                cursor += 1
+                continue
+            } else if (!isOpen && canOpen && hasCloser(text, cursor + 1, "_")) {
+                italicStarts.add(length)
+                openTokens.add("_")
+                cursor += 1
+                continue
+            }
+        }
+
+        // 7. Superscript: ^text^
+        if (text[cursor] == '^') {
+            val isOpen = openTokens.contains("^")
+            val canClose = cursor > 0 && !text[cursor - 1].isWhitespace()
+            if (isOpen && canClose) {
+                if (superStarts.isNotEmpty()) {
+                    val start = superStarts.removeAt(superStarts.size - 1)
+                    addStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 10.sp), start, length)
+                }
+                openTokens.remove("^")
+                cursor += 1
+                continue
+            } else if (!isOpen && cursor + 1 < len && !text[cursor + 1].isWhitespace() && hasCloser(text, cursor + 1, "^")) {
+                superStarts.add(length)
+                openTokens.add("^")
+                cursor += 1
+                continue
+            }
+        }
+
+        // 8. Subscript: ~text~ (lone tilde)
+        if (text[cursor] == '~' && !remainder.startsWith("~~")) {
+            val isOpen = openTokens.contains("~")
+            val canClose = cursor > 0 && !text[cursor - 1].isWhitespace()
+            if (isOpen && canClose) {
+                if (subStarts.isNotEmpty()) {
+                    val start = subStarts.removeAt(subStarts.size - 1)
+                    addStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 10.sp), start, length)
+                }
+                openTokens.remove("~")
+                cursor += 1
+                continue
+            } else if (!isOpen && cursor + 1 < len && !text[cursor + 1].isWhitespace() && hasCloser(text, cursor + 1, "~")) {
+                subStarts.add(length)
+                openTokens.add("~")
+                cursor += 1
+                continue
+            }
+        }
+
+        // 9. Custom color / style: {color}text{}
+        if (text[cursor] == '{') {
+            val closeBrace = text.indexOf('}', cursor + 1)
+            if (closeBrace != -1) {
+                val tagContent = text.substring(cursor + 1, closeBrace).trim()
+                if (tagContent.isEmpty()) {
+                    if (customStyleStarts.isNotEmpty()) {
+                        val (start, style) = customStyleStarts.removeAt(customStyleStarts.size - 1)
+                        addStyle(style, start, length)
+                        cursor = closeBrace + 1
+                        continue
+                    }
+                } else {
+                    val color = parseNamedColor(tagContent)
+                    if (color != null && text.indexOf("{}", closeBrace + 1) != -1) {
+                        customStyleStarts.add(Pair(length, SpanStyle(color = color)))
+                        cursor = closeBrace + 1
+                        continue
+                    }
+                }
+            }
+        }
+
+        append(text[cursor])
+        cursor++
+    }
+
+    // Close any unclosed styles cleanly up to length
+    while (boldStarts.isNotEmpty()) {
+        val s = boldStarts.removeAt(boldStarts.size - 1)
+        if (length > s) addStyle(SpanStyle(fontWeight = FontWeight.Bold), s, length)
+    }
+    while (italicStarts.isNotEmpty()) {
+        val s = italicStarts.removeAt(italicStarts.size - 1)
+        if (length > s) addStyle(SpanStyle(fontStyle = FontStyle.Italic), s, length)
+    }
+    while (strikeStarts.isNotEmpty()) {
+        val s = strikeStarts.removeAt(strikeStarts.size - 1)
+        if (length > s) addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), s, length)
+    }
+    while (underlineStarts.isNotEmpty()) {
+        val s = underlineStarts.removeAt(underlineStarts.size - 1)
+        if (length > s) addStyle(SpanStyle(textDecoration = TextDecoration.Underline), s, length)
+    }
+    while (customStyleStarts.isNotEmpty()) {
+        val (s, style) = customStyleStarts.removeAt(customStyleStarts.size - 1)
+        if (length > s) addStyle(style, s, length)
+    }
+}
+
+private fun isWordChar(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
+private fun isWordCharBefore(text: String, index: Int): Boolean = index > 0 && isWordChar(text[index - 1])
+private fun isWordCharAfter(text: String, index: Int, offset: Int): Boolean =
+    index + offset < text.length && isWordChar(text[index + offset])
+private fun isWhitespaceAfter(text: String, index: Int, offset: Int): Boolean =
+    index + offset >= text.length || text[index + offset].isWhitespace()
+
+private fun hasCloser(text: String, startIndex: Int, token: String): Boolean {
+    var search = startIndex
+    val len = text.length
+    while (search < len) {
+        when (token) {
+            "***" -> {
+                val idx = text.indexOf("***", search)
+                if (idx == -1) return false
+                if (idx > 0 && !text[idx - 1].isWhitespace()) return true
+                search = idx + 3
+            }
+            "**" -> {
+                val idx = text.indexOf("**", search)
+                if (idx == -1) return false
+                val isThreeBefore = idx > 0 && text[idx - 1] == '*'
+                val isThreeAfter = idx + 2 < len && text[idx + 2] == '*'
+                if (isThreeBefore || isThreeAfter) {
+                    search = idx + 1
+                    continue
+                }
+                if (idx > 0 && !text[idx - 1].isWhitespace()) return true
+                search = idx + 2
+            }
+            "*" -> {
+                val idx = text.indexOf('*', search)
+                if (idx == -1) return false
+                val isTwoBefore = idx > 0 && text[idx - 1] == '*'
+                val isTwoAfter = idx + 1 < len && text[idx + 1] == '*'
+                if (isTwoBefore || isTwoAfter) {
+                    search = idx + 1
+                    continue
+                }
+                if (idx > 0 && !text[idx - 1].isWhitespace()) return true
+                search = idx + 1
+            }
+            "___" -> {
+                val idx = text.indexOf("___", search)
+                if (idx == -1) return false
+                val canClose = !isWordCharAfter(text, idx, 3) && (idx > 0 && !text[idx - 1].isWhitespace())
+                if (canClose) return true
+                search = idx + 3
+            }
+            "__" -> {
+                val idx = text.indexOf("__", search)
+                if (idx == -1) return false
+                val isThreeBefore = idx > 0 && text[idx - 1] == '_'
+                val isThreeAfter = idx + 2 < len && text[idx + 2] == '_'
+                if (isThreeBefore || isThreeAfter) {
+                    search = idx + 1
+                    continue
+                }
+                val canClose = !isWordCharAfter(text, idx, 2) && (idx > 0 && !text[idx - 1].isWhitespace())
+                if (canClose) return true
+                search = idx + 2
+            }
+            "_" -> {
+                val idx = text.indexOf('_', search)
+                if (idx == -1) return false
+                val isTwoBefore = idx > 0 && text[idx - 1] == '_'
+                val isTwoAfter = idx + 1 < len && text[idx + 1] == '_'
+                if (isTwoBefore || isTwoAfter) {
+                    search = idx + 1
+                    continue
+                }
+                val canClose = !isWordCharAfter(text, idx, 1) && (idx > 0 && !text[idx - 1].isWhitespace())
+                if (canClose) return true
+                search = idx + 1
+            }
+            "~~" -> {
+                val idx = text.indexOf("~~", search)
+                if (idx == -1) return false
+                if (idx > 0 && !text[idx - 1].isWhitespace()) return true
+                search = idx + 2
+            }
+            "++" -> {
+                val idx = text.indexOf("++", search)
+                if (idx == -1) return false
+                if (idx > 0 && !text[idx - 1].isWhitespace()) return true
+                search = idx + 2
+            }
+            "^" -> {
+                val idx = text.indexOf('^', search)
+                if (idx == -1) return false
+                if (idx > 0 && !text[idx - 1].isWhitespace()) return true
+                search = idx + 1
+            }
+            "~" -> {
+                val idx = text.indexOf('~', search)
+                if (idx == -1) return false
+                val isTwoBefore = idx > 0 && text[idx - 1] == '~'
+                val isTwoAfter = idx + 1 < len && text[idx + 1] == '~'
+                if (isTwoBefore || isTwoAfter) {
+                    search = idx + 1
+                    continue
+                }
+                if (idx > 0 && !text[idx - 1].isWhitespace()) return true
+                search = idx + 1
+            }
+            else -> return false
+        }
+    }
+    return false
+}
+
+private fun parseNamedColor(name: String): Color? {
+    return when (name.lowercase().trim()) {
+        "red" -> Color(0xFFE53935)
+        "blue" -> Color(0xFF1E88E5)
+        "green" -> Color(0xFF43A047)
+        "purple" -> Color(0xFF8E24AA)
+        "orange" -> Color(0xFFFB8C00)
+        "yellow" -> Color(0xFFFDD835)
+        "pink" -> Color(0xFFD81B60)
+        "teal" -> Color(0xFF00897B)
+        "indigo" -> Color(0xFF3949AB)
+        "gray", "grey" -> Color(0xFF757575)
+        "black" -> Color(0xFF000000)
+        "white" -> Color(0xFFFFFFFF)
+        "accent", "primary" -> Color(0xFF6200EE)
+        else -> {
+            if (name.startsWith("#")) {
+                try {
+                    val hex = name.removePrefix("#")
+                    val colorLong = if (hex.length == 6) {
+                        ("FF$hex").toLong(16)
+                    } else if (hex.length == 8) {
+                        hex.toLong(16)
+                    } else null
+                    if (colorLong != null) Color(colorLong) else null
+                } catch (e: Exception) {
+                    null
+                }
+            } else null
+        }
+    }
+}

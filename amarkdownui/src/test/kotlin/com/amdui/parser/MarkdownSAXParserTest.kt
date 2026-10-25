@@ -1,0 +1,502 @@
+package com.amdui.parser
+
+import com.amdui.entity.MarkdownAction
+import com.amdui.entity.MarkdownBlockType
+import com.amdui.entity.MarkdownGroup
+import com.amdui.entity.MarkdownRuleExpr
+import com.amdui.entity.MarkdownVariable
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MarkdownSAXParserTest {
+
+    private fun parseToBlocks(markdown: String): Pair<MarkdownSAXParser, List<MarkdownBlockType>> {
+        val parser = MarkdownSAXParser()
+        val accumulator = MarkdownUIAccumulator()
+        parser.listener = accumulator
+        parser.parse(markdown)
+        return Pair(parser, accumulator.getResult())
+    }
+
+    @Test
+    fun testParseSimpleDocument() {
+        val md = """
+            # Header Title
+            This is a normal paragraph with **bold** text.
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        assertTrue(blocks.isNotEmpty())
+        val header = blocks.filterIsInstance<MarkdownBlockType.Header>().firstOrNull()
+        assertNotNull(header)
+        assertEquals("Header Title", header?.text)
+        assertEquals(1, header?.level)
+
+        val paragraph = blocks.filterIsInstance<MarkdownBlockType.Paragraph>().firstOrNull()
+        assertNotNull(paragraph)
+        assertEquals("This is a normal paragraph with **bold** text.", paragraph?.text)
+    }
+
+    @Test
+    fun testParseDataAndLoopExpansion() {
+        val md = """
+            @albums([
+              {"id": "alb1", "title": "Abbey Road", "year": "1969"},
+              {"id": "alb2", "title": "Let It Be", "year": "1970"}
+            ])
+
+            ::: grid (columns: 2)
+            ~~~ albums as album
+            ::: card
+            ### {{album.title}}
+            Year: {{album.year}}
+            :::
+            ~~~
+            :::
+        """.trimIndent()
+
+        val (parser, blocks) = parseToBlocks(md)
+        // Verify dataset was loaded
+        assertTrue(parser.parsedRecords.containsKey("albums"))
+        assertEquals(2, parser.parsedRecords["albums"]?.size)
+
+        // Find outer grid block
+        val grid = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().firstOrNull {
+            it.layout == MarkdownGroup.Layout.Grid
+        }
+        assertNotNull("Grid group should exist", grid)
+        assertEquals("2", grid?.attributes?.get("columns"))
+
+        // The grid children should contain 2 card blocks from loop expansion
+        val cards = grid?.children?.filterIsInstance<MarkdownBlockType.GroupBlock>() ?: emptyList()
+        assertEquals(2, cards.size)
+
+        val card1Children = cards[0].children
+        val card1Header = card1Children.filterIsInstance<MarkdownBlockType.Header>().firstOrNull()
+        assertEquals("Abbey Road", card1Header?.text)
+
+        val card1Para = card1Children.filterIsInstance<MarkdownBlockType.Paragraph>().firstOrNull()
+        assertEquals("Year: 1969", card1Para?.text)
+
+        val card2Children = cards[1].children
+        val card2Header = card2Children.filterIsInstance<MarkdownBlockType.Header>().firstOrNull()
+        assertEquals("Let It Be", card2Header?.text)
+
+        val card2Para = card2Children.filterIsInstance<MarkdownBlockType.Paragraph>().firstOrNull()
+        assertEquals("Year: 1970", card2Para?.text)
+    }
+
+    @Test
+    fun testParseConditionalsAndElse() {
+        val md = """
+            ||| selectedAlbum == "none"
+            No album selected
+            else:
+            Album is selected
+            |||
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val cond = blocks.filterIsInstance<MarkdownBlockType.ConditionalBlock>().firstOrNull()
+        assertNotNull("Conditional block should exist", cond)
+        assertEquals("""selectedAlbum == "none"""", cond?.condition)
+
+        val truePara = cond?.trueChildren?.filterIsInstance<MarkdownBlockType.Paragraph>()?.firstOrNull()
+        assertEquals("No album selected", truePara?.text)
+
+        val elsePara = cond?.elseChildren?.filterIsInstance<MarkdownBlockType.Paragraph>()?.firstOrNull()
+        assertEquals("Album is selected", elsePara?.text)
+    }
+
+    @Test
+    fun testParseActionAndInput() {
+        val md = """
+            ??? filterJohn: singleSelection
+            bind: filterMember
+            group: members
+            ---
+            **John**
+            ???
+
+            !!! selectAll
+            trigger: set: filterMember = [filterJohn, filterPaul]
+            ---
+            Select All
+            !!!
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val inputBlock = blocks.filterIsInstance<MarkdownBlockType.InputBlock>().firstOrNull()
+        assertNotNull("InputBlock should exist", inputBlock)
+        assertEquals("filterMember", inputBlock?.input?.attributes?.get("bind"))
+        assertEquals("members", inputBlock?.input?.attributes?.get("group"))
+        assertEquals("John", inputBlock?.input?.label)
+
+        val actionBlock = blocks.filterIsInstance<MarkdownBlockType.ActionBlock>().firstOrNull()
+        assertNotNull("ActionBlock should exist", actionBlock)
+        assertEquals("Select All", actionBlock?.action?.label)
+        val trigger = actionBlock?.action?.trigger as? MarkdownAction.Trigger.Set
+        assertNotNull("Trigger should be Set", trigger)
+        assertEquals("filterMember", trigger?.key)
+        assertEquals("[filterJohn, filterPaul]", trigger?.value)
+    }
+
+    @Test
+    fun testRuleEvaluation() {
+        val expr = MarkdownRuleExprParser.parse("selected = [opt1, opt2]")
+        assertNotNull(expr)
+
+        val stateMatching = mapOf(
+            "selected" to MarkdownVariable.ArrayVal(listOf(MarkdownVariable.StringVal("opt1")))
+        )
+        assertTrue(expr?.evaluate(stateMatching) == true)
+
+        val stateNonMatching = mapOf(
+            "selected" to MarkdownVariable.ArrayVal(listOf(MarkdownVariable.StringVal("opt3")))
+        )
+        assertTrue(expr?.evaluate(stateNonMatching) == false)
+    }
+
+    @Test
+    fun testParseAllIOSSampleDocuments() {
+        val files = listOf(
+            "../sample/src/main/assets/Guide.md",
+            "../sample/src/main/assets/mdui/AlbumSample.mdui",
+            "../sample/src/main/assets/mdui/AppointmentSurvey.mdui",
+            "../sample/src/main/assets/mdui/Charts.mdui",
+            "../sample/src/main/assets/mdui/Checkout.mdui",
+            "../sample/src/main/assets/mdui/Dashboard.mdui",
+            "../sample/src/main/assets/mdui/Examples.mdui",
+            "../sample/src/main/assets/mdui/Sample.mdui",
+            "../sample/src/main/assets/mdui/Showcase.mdui",
+            "../sample/src/main/assets/mdui/Todo.mdui"
+        )
+
+        for (filePath in files) {
+            val file = java.io.File(filePath)
+            assertTrue("File should exist: ${file.absolutePath}", file.exists())
+            val content = file.readText()
+            val (parser, blocks) = parseToBlocks(content)
+            assertNotNull("Parser should succeed for ${file.name}", parser)
+            assertTrue("Should produce parsed blocks for ${file.name}", blocks.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun testCommentsAreIgnored() {
+        val md = """
+            # Survey
+            <!-- this is a single line comment -->
+            // this is a line comment
+            <!--
+            multi-line comment
+            should also be ignored
+            -->
+            Actual content paragraph
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val paragraphs = blocks.filterIsInstance<MarkdownBlockType.Paragraph>()
+        assertEquals(1, paragraphs.size)
+        assertEquals("Actual content paragraph", paragraphs[0].text)
+    }
+
+    @Test
+    fun testNestedLoopExpansion() {
+        val md = """
+            @questions([
+              {"id": 1, "prompt": "Q1", "options": ["A", "B"]},
+              {"id": 2, "prompt": "Q2", "options": ["C"]}
+            ])
+            @total(questions.count)
+
+            ~~~ questions as question
+            ### {{question.prompt}}
+            ~~~ question.options as option
+            ??? singleSelection "{{option}}" group:choice_{{question.id}}
+            ~~~
+            ~~~
+        """.trimIndent()
+
+        val (parser, blocks) = parseToBlocks(md)
+        assertEquals(2.0, (parser.variables["total"] as? MarkdownVariable.NumberVal)?.value)
+        
+        val headers = blocks.filterIsInstance<MarkdownBlockType.Header>()
+        assertEquals(2, headers.size)
+        assertEquals("Q1", headers[0].text)
+        assertEquals("Q2", headers[1].text)
+
+        val inputs = blocks.filterIsInstance<MarkdownBlockType.InputBlock>()
+        assertEquals(3, inputs.size)
+        assertEquals("A", inputs[0].input.label)
+        assertEquals("choice_1", inputs[0].input.attributes["group"])
+        assertEquals("B", inputs[1].input.label)
+        assertEquals("choice_1", inputs[1].input.attributes["group"])
+        assertEquals("C", inputs[2].input.label)
+        assertEquals("choice_2", inputs[2].input.attributes["group"])
+    }
+
+    @Test
+    fun testAppointmentSurveyDetailedParsing() {
+        val file = java.io.File("../sample/src/main/assets/mdui/AppointmentSurvey.mdui")
+        val content = file.readText()
+        val (parser, blocks) = parseToBlocks(content)
+
+        assertEquals(3.0, (parser.variables["totalQuestions"] as? MarkdownVariable.NumberVal)?.value)
+
+        fun findAllCards(bList: List<MarkdownBlockType>): List<MarkdownBlockType.GroupBlock> {
+            val res = mutableListOf<MarkdownBlockType.GroupBlock>()
+            for (b in bList) {
+                if (b is MarkdownBlockType.GroupBlock) {
+                    if (b.attributes.containsKey("if")) {
+                        res.add(b)
+                    }
+                    res.addAll(findAllCards(b.children))
+                } else if (b is MarkdownBlockType.ConditionalBlock) {
+                    res.addAll(findAllCards(b.trueChildren))
+                    res.addAll(findAllCards(b.elseChildren))
+                }
+            }
+            return res
+        }
+
+        val questionCards = findAllCards(blocks).filter { it.attributes["if"]?.contains("questionIndex") == true }
+        println("Found question cards: ${questionCards.size}")
+        for ((idx, card) in questionCards.withIndex()) {
+            println("Card $idx: if=${card.attributes["if"]}, children count=${card.children.size}")
+            fun printBlocks(bl: List<MarkdownBlockType>, indent: String = "  ") {
+                for (b in bl) {
+                    when (b) {
+                        is MarkdownBlockType.Header -> println("$indent Header: ${b.text}")
+                        is MarkdownBlockType.ActionBlock -> println("$indent Action: ${b.action.id} label=${b.action.label}")
+                        is MarkdownBlockType.InputBlock -> println("$indent Input: ${b.input.id} label=${b.input.label}")
+                        is MarkdownBlockType.ConditionalBlock -> {
+                            println("$indent Cond: ${b.condition}")
+                            printBlocks(b.trueChildren, "$indent  (true)")
+                            printBlocks(b.elseChildren, "$indent  (else)")
+                        }
+                        is MarkdownBlockType.GroupBlock -> {
+                            println("$indent Group: ${b.style} layout=${b.layout}")
+                            printBlocks(b.children, "$indent  ")
+                        }
+                        else -> println("$indent Block: ${b::class.simpleName}")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun testGroupWithBgImageAttribute() {
+        val md = """
+            ::: card
+            bg-image: https://images.unsplash.com/photo-1519681393784-d120267933ba
+            ### Welcome Card
+            This is content inside card with background image.
+            :::
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val card = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().firstOrNull()
+        assertNotNull(card)
+        assertEquals("https://images.unsplash.com/photo-1519681393784-d120267933ba", card?.bgImage)
+        assertEquals("https://images.unsplash.com/photo-1519681393784-d120267933ba", card?.attributes?.get("bg-image"))
+        assertEquals(MarkdownGroup.Style.Card, card?.style)
+
+        // Make sure bg-image was NOT parsed as a paragraph!
+        val paragraphs = card?.children?.filterIsInstance<MarkdownBlockType.Paragraph>() ?: emptyList()
+        assertEquals(1, paragraphs.size)
+        assertEquals("This is content inside card with background image.", paragraphs[0].text)
+
+        val header = card?.children?.filterIsInstance<MarkdownBlockType.Header>()?.firstOrNull()
+        assertNotNull(header)
+        assertEquals("Welcome Card", header?.text)
+    }
+
+    @Test
+    fun testAlbumSampleBgImageParsing() {
+        val file = java.io.File("../sample/src/main/assets/mdui/AlbumSample.mdui")
+        val content = file.readText()
+        val (_, blocks) = parseToBlocks(content)
+
+        fun findAllCards(bList: List<MarkdownBlockType>): List<MarkdownBlockType.GroupBlock> {
+            val res = mutableListOf<MarkdownBlockType.GroupBlock>()
+            for (b in bList) {
+                if (b is MarkdownBlockType.GroupBlock) {
+                    if (b.bgImage != null) {
+                        res.add(b)
+                    }
+                    res.addAll(findAllCards(b.children))
+                } else if (b is MarkdownBlockType.ConditionalBlock) {
+                    res.addAll(findAllCards(b.trueChildren))
+                    res.addAll(findAllCards(b.elseChildren))
+                }
+            }
+            return res
+        }
+
+        val cardsWithBgImage = findAllCards(blocks)
+        assertTrue("Album cards with bg-image should be parsed", cardsWithBgImage.isNotEmpty())
+        for (card in cardsWithBgImage) {
+            val bg = card.bgImage
+            assertNotNull(bg)
+            assertTrue("bg-image should be expanded URL: $bg", bg!!.startsWith("https://picsum.photos/seed/"))
+            val paraTexts = card.children.filterIsInstance<MarkdownBlockType.Paragraph>().map { it.text }
+            for (p in paraTexts) {
+                assertTrue("Paragraph text should not contain 'bg-image:'", !p.contains("bg-image:"))
+            }
+        }
+    }
+
+    @Test
+    fun testHeroWithBgImageAndSeparator() {
+        val md = """
+            ::: heroBanner
+            style: hero
+            bg-image: "https://example.com/hero.jpg"
+            ---
+            # Hero Title
+            Subtitle text
+            :::
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val hero = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().firstOrNull()
+        assertNotNull(hero)
+        assertEquals("https://example.com/hero.jpg", hero?.bgImage)
+        assertEquals(MarkdownGroup.Style.Hero, hero?.style)
+        assertEquals(2, hero?.children?.size)
+    }
+
+    @Test
+    fun testBasicTwoZoneAccordionParsing() {
+        val md = """
+            ^^^ faq-return
+            **What is your return policy?**
+            vvv
+            Items can be returned within 30 days of receipt.
+            ^^^
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val accordions = blocks.filterIsInstance<MarkdownBlockType.AccordionBlock>()
+        assertEquals(1, accordions.size)
+        val acc = accordions[0].accordion
+        assertEquals("faq-return", acc.id)
+        assertEquals(false, acc.initiallyOpen)
+        assertEquals(com.amdui.entity.MarkdownAccordion.Style.Chevron, acc.style)
+
+        assertEquals(1, acc.defaultView.size)
+        val defaultPara = acc.defaultView[0] as MarkdownBlockType.Paragraph
+        assertEquals("**What is your return policy?**", defaultPara.text)
+
+        assertEquals(1, acc.expandedView.size)
+        val expandedPara = acc.expandedView[0] as MarkdownBlockType.Paragraph
+        assertEquals("Items can be returned within 30 days of receipt.", expandedPara.text)
+    }
+
+    @Test
+    fun testAccordionInitiallyOpen() {
+        val md = """
+            ^^^ faq-shipping open
+            How much is shipping?
+            vvv
+            Standard shipping is free.
+            ^^^
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val accordions = blocks.filterIsInstance<MarkdownBlockType.AccordionBlock>()
+        assertEquals(1, accordions.size)
+        val acc = accordions[0].accordion
+        assertEquals("faq-shipping", acc.id)
+        assertEquals(true, acc.initiallyOpen)
+    }
+
+    @Test
+    fun testAccordionStyleProperty() {
+        val md = """
+            ^^^ specs
+            style: showmore
+            ---
+            **Device Specifications**
+            vvv
+            Weight: 180g, Battery: 4000mAh
+            ^^^
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val accordions = blocks.filterIsInstance<MarkdownBlockType.AccordionBlock>()
+        assertEquals(1, accordions.size)
+        val acc = accordions[0].accordion
+        assertEquals("specs", acc.id)
+        assertEquals(com.amdui.entity.MarkdownAccordion.Style.ShowMore, acc.style)
+        assertEquals(1, acc.defaultView.size)
+        assertEquals(1, acc.expandedView.size)
+    }
+
+    @Test
+    fun testSampleMduiFaqAccordions() {
+        val md = """
+            ^^^ faq-install
+            **How easy is it to install OrbitMesh?**
+            vvv
+            OrbitMesh requires no complex wiring or technician visit.
+            ^^^
+
+            ^^^ faq-weather
+            **Does the hardware work in bad weather?**
+            vvv
+            Yes. The terminal features an integrated heater.
+            ^^^
+
+            ^^^ faq-contract
+            **Are there long-term contracts?**
+            vvv
+            No long-term contracts or cancellation fees.
+            ^^^
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val accordions = blocks.filterIsInstance<MarkdownBlockType.AccordionBlock>()
+        assertEquals(3, accordions.size)
+
+        assertEquals("faq-install", accordions[0].accordion.id)
+        val q1 = accordions[0].accordion.defaultView.filterIsInstance<MarkdownBlockType.Paragraph>().first().text
+        assertEquals("**How easy is it to install OrbitMesh?**", q1)
+        val a1 = accordions[0].accordion.expandedView.filterIsInstance<MarkdownBlockType.Paragraph>().first().text
+        assertEquals("OrbitMesh requires no complex wiring or technician visit.", a1)
+
+        assertEquals("faq-weather", accordions[1].accordion.id)
+        val q2 = accordions[1].accordion.defaultView.filterIsInstance<MarkdownBlockType.Paragraph>().first().text
+        assertEquals("**Does the hardware work in bad weather?**", q2)
+
+        assertEquals("faq-contract", accordions[2].accordion.id)
+        val q3 = accordions[2].accordion.defaultView.filterIsInstance<MarkdownBlockType.Paragraph>().first().text
+        assertEquals("**Are there long-term contracts?**", q3)
+    }
+
+    @Test
+    fun testAccordionSequenceImplicitClose() {
+        val md = """
+            ^^^ item-1
+            Question 1
+            vvv
+            Answer 1
+            ^^^ item-2
+            Question 2
+            vvv
+            Answer 2
+            ^^^
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val accordions = blocks.filterIsInstance<MarkdownBlockType.AccordionBlock>()
+        assertEquals(2, accordions.size)
+        assertEquals("item-1", accordions[0].accordion.id)
+        assertEquals("item-2", accordions[1].accordion.id)
+    }
+}
+

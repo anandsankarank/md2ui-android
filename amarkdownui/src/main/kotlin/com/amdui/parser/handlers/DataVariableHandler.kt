@@ -1,0 +1,222 @@
+package com.amdui.parser.handlers
+
+import com.amdui.entity.MarkdownVariable
+import com.amdui.parser.MarkdownLineHandler
+import com.amdui.parser.MarkdownParserContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Handles pre-parsed structured data declarations (`@dataset([ ... ])`). Priority: 3.
+ */
+class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResettableHandler, com.amdui.parser.MarkdownFinalizableHandler {
+    override val priority: Int = 3
+
+    private var inMultiLine = false
+    private var variableKey = ""
+    private val buffer = StringBuilder()
+
+    override fun reset() {
+        inMultiLine = false
+        variableKey = ""
+        buffer.clear()
+    }
+
+    override fun finalize(context: MarkdownParserContext) {
+        if (inMultiLine && variableKey.isNotEmpty()) {
+            commitPayload(variableKey, buffer.toString(), context)
+            reset()
+        }
+    }
+
+    override fun claims(line: String, context: MarkdownParserContext): Boolean {
+        val trimmed = line.trim()
+        return inMultiLine || (trimmed.startsWith("@") && trimmed.contains('('))
+    }
+
+    override fun handle(line: String, context: MarkdownParserContext) {
+        val trimmed = line.trim()
+
+        if (!inMultiLine) {
+            val parenStart = trimmed.indexOf('(')
+            variableKey = trimmed.substring(1, parenStart).trim()
+            val afterParen = trimmed.substring(parenStart + 1)
+
+            if (afterParen.endsWith(")")) {
+                // Single line: @key(value)
+                val jsonPayload = afterParen.substring(0, afterParen.length - 1).trim()
+                commitPayload(variableKey, jsonPayload, context)
+                return
+            } else {
+                inMultiLine = true
+                buffer.clear()
+                buffer.append(afterParen).append("\n")
+                return
+            }
+        }
+
+        if (inMultiLine) {
+            if (trimmed.endsWith(")")) {
+                inMultiLine = false
+                val remaining = trimmed.substring(0, trimmed.length - 1)
+                buffer.append(remaining)
+                commitPayload(variableKey, buffer.toString(), context)
+                buffer.clear()
+            } else {
+                buffer.append(line).append("\n")
+            }
+        }
+    }
+
+    private fun commitPayload(key: String, payload: String, context: MarkdownParserContext) {
+        val trimmedPayload = payload.trim()
+        val isArrayOrObjectLiteral = (trimmedPayload.startsWith("[") && trimmedPayload.endsWith("]")) ||
+                (trimmedPayload.startsWith("{") && trimmedPayload.endsWith("}"))
+        val isExternallyProvided = isArrayOrObjectLiteral && (context.parsedRecords[key] != null || context.variables[key] != null)
+
+        val variable = resolvePayload(trimmedPayload, context)
+        if (!isExternallyProvided) {
+            context.setVariable(key, variable)
+            storeRecords(key, variable, context)
+        } else {
+            val existing = context.variables[key]
+            if (existing != null) {
+                storeRecords(key, existing, context)
+            }
+        }
+    }
+
+    private fun resolvePayload(raw: String, context: MarkdownParserContext): MarkdownVariable {
+        val trimmed = raw.trim()
+        val countMatch = Regex("""^([\w$@.]+)\.(count|length|completedCount|pendingCount)$""", RegexOption.IGNORE_CASE).matchEntire(trimmed)
+        if (countMatch != null) {
+            val targetKey = countMatch.groupValues[1].removePrefix("@").removePrefix("root.")
+            val metric = countMatch.groupValues[2].lowercase()
+            val computed = (context.variables[targetKey] as? MarkdownVariable.ArrayVal)?.let { arr ->
+                when (metric) {
+                    "count", "length" -> MarkdownVariable.NumberVal(arr.items.size.toDouble())
+                    "completedcount" -> {
+                        val c = arr.items.count { item ->
+                            if (item is MarkdownVariable.ObjectVal) {
+                                val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
+                                return@count v?.asBoolean() == true
+                            }
+                            false
+                        }
+                        MarkdownVariable.NumberVal(c.toDouble())
+                    }
+                    "pendingcount" -> {
+                        val c = arr.items.count { item ->
+                            if (item is MarkdownVariable.ObjectVal) {
+                                val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
+                                return@count v?.asBoolean() == false
+                            }
+                            false
+                        }
+                        MarkdownVariable.NumberVal(c.toDouble())
+                    }
+                    else -> null
+                }
+            } ?: context.parsedRecords[targetKey]?.let { records ->
+                when (metric) {
+                    "count", "length" -> MarkdownVariable.NumberVal(records.size.toDouble())
+                    "completedcount" -> {
+                        val c = records.count { r ->
+                            val v = r["isCompleted"] ?: r["completed"] ?: r["done"] ?: r["isDone"]
+                            v?.asBoolean() == true
+                        }
+                        MarkdownVariable.NumberVal(c.toDouble())
+                    }
+                    "pendingcount" -> {
+                        val c = records.count { r ->
+                            val v = r["isCompleted"] ?: r["completed"] ?: r["done"] ?: r["isDone"]
+                            v?.asBoolean() == false
+                        }
+                        MarkdownVariable.NumberVal(c.toDouble())
+                    }
+                    else -> null
+                }
+            }
+            if (computed != null) {
+                return computed
+            }
+        }
+
+        if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(trimmed)) {
+            val eval = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(trimmed, context.variables)
+            if (eval != null) {
+                return MarkdownVariable.NumberVal(eval)
+            }
+        }
+
+        return parseJsonOrPrimitive(trimmed)
+    }
+
+    private fun storeRecords(key: String, variable: MarkdownVariable, context: MarkdownParserContext) {
+        when (variable) {
+            is MarkdownVariable.ArrayVal -> {
+                context.parsedRecords[key] = variable.asLoopRecords()
+            }
+            is MarkdownVariable.ObjectVal -> {
+                context.parsedRecords[key] = listOf(variable.flatten())
+            }
+            else -> {}
+        }
+    }
+
+    private fun parseJsonOrPrimitive(raw: String): MarkdownVariable {
+        val trimmed = raw.trim()
+        try {
+            if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+                val array = JSONArray(trimmed)
+                val list = mutableListOf<MarkdownVariable>()
+                for (i in 0 until array.length()) {
+                    list.add(fromJsonObject(array.get(i)))
+                }
+                return MarkdownVariable.ArrayVal(list)
+            }
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                val obj = JSONObject(trimmed)
+                val map = mutableMapOf<String, MarkdownVariable>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    map[k] = fromJsonObject(obj.get(k))
+                }
+                return MarkdownVariable.ObjectVal(map)
+            }
+        } catch (_: Exception) {}
+
+        // Relaxed comma-separated array: [filterJohn, filterJane, filterAlex, filterSam]
+        if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+            val inner = trimmed.substring(1, trimmed.length - 1).trim()
+            if (inner.isEmpty()) return MarkdownVariable.ArrayVal(emptyList())
+            val items = inner.split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
+            return MarkdownVariable.ArrayVal(items.map { MarkdownVariable.parseDateOrString(it) })
+        }
+
+        return MarkdownVariable.parseDateOrString(trimmed)
+    }
+
+    private fun fromJsonObject(any: Any): MarkdownVariable = when (any) {
+        is JSONObject -> {
+            val map = mutableMapOf<String, MarkdownVariable>()
+            val keys = any.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                map[k] = fromJsonObject(any.get(k))
+            }
+            MarkdownVariable.ObjectVal(map)
+        }
+        is JSONArray -> {
+            val list = mutableListOf<MarkdownVariable>()
+            for (i in 0 until any.length()) {
+                list.add(fromJsonObject(any.get(i)))
+            }
+            MarkdownVariable.ArrayVal(list)
+        }
+        is Number -> MarkdownVariable.NumberVal(any.toDouble())
+        is Boolean -> MarkdownVariable.BoolVal(any)
+        else -> MarkdownVariable.StringVal(any.toString())
+    }
+}

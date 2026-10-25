@@ -1,0 +1,1045 @@
+::: hero
+bg-image: https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1200&q=80
+# MarkdownUI for SwiftUI
+A next-generation native Markdown engine with dynamic layouts, reactive data binding, forms, and custom extensions.
+
+::: row
+!!! exploreBtn
+trigger: open-url: https://github.com
+style: primary
+---
+Get Started →
+!!!
+::: spacer
+:::
+{green}● v2.0 Live{}
+:::
+:::
+
+===
+
+### Live Reactive Workspace
+
+Adjust the controls below to see live string interpolation, format masking, and reactive updates throughout this document:
+
+::: card
+??? userName
+typeOf: text
+type: string
+label: Full Name
+placeholder: Jane Appleseed
+required: "Full name is required to save profile."
+rule: length < 3 -> "Full name must be at least 3 characters."
+???
+
+??? userPhone
+typeOf: text
+type: phone
+label: Contact Number
+format: (###) ###-####
+placeholder: (555) 019-2834
+required: "Contact number is required."
+rule: length < 10 -> "Please enter a valid 10-digit phone number."
+???
+
+::: row
+??? pro
+typeOf: singleSelection
+group: accountTier
+style: card
+---
+**Pro Member**
+???
+
+??? standard
+typeOf: singleSelection
+group: accountTier
+style: card
+---
+**Free Tier**
+???
+:::
+
+??? notifications
+typeOf: toggle
+label: Push Alerts
+---
+Receive live system alerts
+???
+
+??? usageLimit
+typeOf: slider
+label: Storage Quota (GB)
+min: 10
+max: 500
+step: 10
+???
+
+::: row
+??? hasLicense "Do you have a driving license?" toggle
+??? licenseNumber "Enter License Number" placeholder:"DL-9481-204" disabled:!hasLicense rule:"hasLicense && empty -> 'License number is required when licensed.'"
+:::
+
+??? billingCycle: segmented "Billing Cycle" options:["Monthly", "Annually", "Lifetime"] default:"Annually"
+
+??? storageMeter: progress "Storage Allocation Used" value:72 total:100 unit:"%" style:accent
+
+::: neutralCard
+#### Status for {{userName|Guest:.bold,accent}}
+- **Account Tier**: {{accountTier|Standard|capitalize}}
+- **Billing Cycle**: {{billingCycle}}
+- **Contact**: {{userPhone|(555) 000-0000|phone}}
+- **Allocated Quota**: {{usageLimit|50}} GB · Progress: {{storageMeter}}%
+- **Monthly Invoicing**: {{monthlyRate||currency:.headline,teal}}
+:::
+
+::: positiveCard if:"billingCycle == 'Annually'"
+🎉 **20% Annual Discount Applied!** You are saving on monthly cloud infrastructure.
+:::
+
+::: card if:"accountTier == 'pro'"
+#### 💎 Pro Workspace Active
+{green}● Active Tier{} · Unlimited collaborators, 24/7 dedicated engineering SLA, and automated daily backups unlocked.
+:::
+
+::: card unless:"accountTier == 'pro'"
+#### 💡 Upgrade Recommendation
+Select **Pro Member** above to preview unlocked enterprise features and priority support.
+:::
+
+!!! saveProfile
+trigger: submit:profileSaved
+variables: userName, userPhone
+style: primary
+---
+Save Workspace Configuration
+!!!
+:::
+===
+
+### Form Validation (`???` Rules & Scoped Submit)
+
+Validate fields inline with cascading rules, regex patterns, cross-field comparisons, and submit triggers:
+
+::: card
+#### Account Registration
+
+??? jobTitle
+typeOf: text
+label: Job Title
+placeholder: e.g. Senior iOS Engineer
+required: "Job title is required."
+rule: length < 3 -> "Job title must be at least 3 characters."
+rule: !matches("^[a-zA-Z ]+$") -> "Job title can only contain letters and spaces."
+???
+
+??? password
+typeOf: text
+type: password
+label: Password
+secure: true
+placeholder: At least 8 characters
+required: "Password is required."
+rule: length < 8 -> "Password must be at least 8 characters."
+???
+
+??? confirmPassword
+typeOf: text
+type: password
+label: Confirm Password
+secure: true
+placeholder: Repeat your password
+required: "Please confirm your password."
+rule: confirmPassword != password -> "Passwords do not match."
+???
+
+::: row
+!!! submitRegistration
+trigger: submit: registrationForm(jobTitle, password, confirmPassword)
+style: primary
+---
+Create Account
+!!!
+
+!!! submitJobOnly
+trigger: submit: registrationForm(jobTitle)
+style: secondary
+---
+Validate Job Title Only
+!!!
+:::
+:::
+
+::: card
+#### Multi-Container Group Selections Validation (Short Form)
+
+Selection inputs sharing `group: skills` distributed across different category cards in a row.
+Rules enforce:
+1. **Required**: Selection group cannot be empty
+2. **Min 2**: At least 2 skills must be selected
+3. **Max 3**: Maximum 3 skills can be selected
+
+::: row
+::: card
+##### Mobile
+??? swift "Swift" selections group:skills style:card rule:"empty(skills) -> 'Please select at least one skill.'" rule:"length(skills) < 2 -> 'Please select at least 2 skills.'" rule:"length(skills) > 3 -> 'You can select at most 3 skills.'"
+??? kotlin "Kotlin" selections group:skills style:card
+:::
+
+::: card
+##### Backend & Cloud
+??? go "Go" selections group:skills style:card
+??? rust "Rust" selections group:skills style:card
+:::
+
+::: card
+##### Web & Data
+??? typescript "TypeScript" selections group:skills style:card
+??? python "Python" selections group:skills style:card
+:::
+:::
+
+[Save Selected Skills](submit:skillsForm(skills)){primary}
+:::
+
+===
+
+### Segmented Controls & Standalone Progress Meters
+
+MarkdownUI supports native **Segmented Pickers** (`typeOf: segmented`) and **Standalone Progress Bars** (`typeOf: progress`) adhering cleanly to functional views and style modifiers.
+
+::: card
+#### 1. Segmented Picker (`typeOf: segmented`)
+
+Select from discrete options with single-line shorthand or multi-line container definitions:
+
+??? environment: segmented "Deployment Environment" options:["Development", "Staging", "Production"] default:"Staging"
+
+??? architecture: segmented "Core Architecture Stack" options:["SwiftUI", "Combine", "Concurrency", "Actors", "Macros"] style:chip default:"SwiftUI"
+
+??? regionSelect: segmented "Data Residency Region" options:["US-East (N. Virginia)", "EU-Central (Frankfurt)", "AP-South (Tokyo)", "SA-East (São Paulo)"] style:menu default:"US-East (N. Virginia)"
+
+??? deploymentTarget
+typeOf: segmented
+label: Target Edge Routing
+options: Global Edge, Primary DataCenter, Local In-Memory
+default: Global Edge
+---
+Requests are automatically routed to the closest edge server.
+???
+
+::: neutralCard
+- **Target Environment**: `{{environment}}`
+- **Architecture**: `{{architecture}}`
+- **Residency**: `{{regionSelect}}`
+- **Routing**: `{{deploymentTarget}}`
+:::
+:::
+
+::: card
+#### 2. Standalone Progress Meters (`typeOf: progress`)
+
+Functional progress bars styled with capsule tracks, status tint palettes, and dynamic numeric readouts:
+
+::: row
+??? uploadProgress: progress "Artifact Upload" value:85 total:100 unit:"%" style:positive
+??? buildProgress: progress "CI/CD Pipeline" value:45 total:100 unit:"%" style:accent
+??? memoryMeter: progress "Node Cluster RAM" value:92 total:100 unit:"%" style:danger
+:::
+
+??? storageVolume
+typeOf: progress
+label: Cloud Storage Quota
+value: 384
+total: 512
+unit: "GB"
+style: accent
+---
+384 GB of 512 GB provisioned NVMe block storage in use.
+???
+:::
+
+::: card
+#### 3. Modal Searchable Picker (`typeOf: searchablePicker`)
+
+High-performance modal searchable picker supporting unified data sources (in-memory filtering or host-delegated search):
+
+@clinicalSpecialties([
+  {"id": "cardio", "label": "Cardiovascular Medicine"},
+  {"id": "neuro", "label": "Neurology & Brain Sciences"},
+  {"id": "ortho", "label": "Orthopedic Surgery & Sports"},
+  {"id": "peds", "label": "Pediatrics & Child Health"},
+  {"id": "derm", "label": "Dermatology & Skin Care"},
+  {"id": "onc", "label": "Medical Oncology"}
+])
+
+??? clinicalSpecialty
+typeOf: searchablePicker
+label: Clinical Specialty Consultation
+options: clinicalSpecialties
+placeholder: Search specialty or condition (e.g. cardio, sports)...
+required: "Please select a clinical specialty."
+---
+Select the appropriate specialty clinic for patient triage.
+???
+
+::: neutralCard
+- **Selected Specialty Code**: `{{clinicalSpecialty}}`
+- **Specialty Name**: `{{clinicalSpecialty_label}}`
+:::
+:::
+
+===
+
+### Interactive Carousel (`style: carousel`)
+
+Swipeable cards adapt automatically to uniform container height with native peeking:
+
+::: carousel
+::: card
+### 🚀 Starter
+**Free forever**
+
+Essential features for individuals and small side projects:
+- Up to 3 active projects
+- Community Discord support
+- 5 GB cloud storage
+
+::: spacer
+:::
+
+!!! selectStarter
+trigger: set:accountTier=standard
+style: secondary
+---
+Select Plan
+!!!
+:::
+
+::: card
+### ⚡ Pro Enterprise
+**$49 / month**
+
+Advanced security, unlimited capacity, and enterprise-grade team collaboration:
+- Unlimited workspaces & projects
+- 100 GB NVMe fast storage
+- 24/7 dedicated engineering SLA
+- Automated hourly backups
+
+::: spacer
+:::
+
+!!! selectPro
+trigger: set:accountTier=pro
+style: primary
+---
+Upgrade to Pro
+!!!
+:::
+
+::: card
+### 🏢 Custom Cluster
+**Contact Sales**
+
+Private cloud infrastructure tailored to your exact regulatory compliance needs:
+- SOC 2 Type II & HIPAA certified
+- Dedicated tenant in your region
+- 99.99% uptime guarantee
+
+::: spacer
+:::
+
+!!! selectEnterprise
+trigger: open-url: https://example.com/enterprise
+style: secondary
+---
+Contact Sales
+!!!
+:::
+:::
+
+===
+
+### Flow Layout (`style: flow`)
+
+Child elements flow horizontally and wrap naturally like tags:
+
+::: neutralCard
+::: flow
+::: card
+SwiftUI
+:::
+::: card
+MarkdownUI
+:::
+::: card
+iOS 17+
+:::
+::: card
+macOS Sonoma
+:::
+::: card
+Interactive Forms
+:::
+::: card
+Dynamic Data
+:::
+::: card
+Flex Flow
+:::
+::: card
+Carousel
+:::
+::: card
+Zero-Config
+:::
+:::
+:::
+
+### Team Profile
+
+::: card
+::: row
+![Jane](https://picsum.photos/seed/jane-profile/200/200){style:circle size:56}
+::: plain
+### Jane Appleseed
+Lead Systems Architect
+:::
+:::
+:::
+
+===
+
+### Rich Media & Embeds (`video`, `audio`, `embed`)
+
+Native multiplatform media playback with hardware acceleration, interactive scrubbers, and responsive web embeds:
+
+#### 1. Native Video Player (`![video]` or `::: video`)
+
+Direct streaming with custom aspect ratios, poster previews, and media attributes:
+
+::: card
+![video: "SwiftUI Spatial Audio & Video Showcase"](https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-576p.mp4){poster:"https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-HD.jpg" ratio:16/9 controls}
+:::
+
+#### 2. Native Interactive Audio Player (`![audio]` or `::: audio`)
+
+Integrated track metadata, elapsed and total duration, interactive seek scrubber, and artwork icon:
+
+::: card
+![audio: "Synthwave Horizon (Ambient Mix)"](https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3){artist:"MarkdownUI Audio Lab" poster:"https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80"}
+:::
+
+#### 3. Responsive Web & Video Embed (`![embed]` or `::: embed`)
+
+Privacy-enhanced YouTube, Vimeo, and web frame embedding with automatic domain normalization:
+
+::: card
+![embed: "WWDC Developer Keynote Highlights"](https://www.youtube.com/watch?v=dQw4w9WgXcQ){ratio:16/9}
+:::
+
+===
+
+### Adaptive Layout (`style: auto`)
+
+Demonstrating the 70% threshold rule with Option B (Flex-Grow) space distribution. Sibling cards $\le 70\%$ share rows and expand evenly, while cards $> 70\%$ take full rows:
+
+::: auto
+::: card
+**🚀 Quick Launch**  
+Deploy edge compute instances globally in under 3 seconds with zero cold-start.
+:::
+
+::: card
+**🛡️ Zero-Trust Security**  
+Automatic hardware-backed enclave attestation with mutual TLS.
+:::
+:::
+
+===
+
+### Conditional Container Groups (`::: card if:"..."`)
+
+Author-ergonomic short forms combine conditional evaluation directly with group containers:
+
+::: row
+::: card if:"accountTier in [pro, enterprise]"
+#### ⚡ Priority Bandwidth
+Dedicated gigabit uplink active for **{{accountTier|capitalize}}** tier.
+:::
+
+::: card if:"usageLimit >= 200"
+#### 📦 High Storage Cluster
+Allocated **{{usageLimit}} GB** exceeds high-capacity storage threshold.
+:::
+
+::: card unless:"notifications"
+#### 🔕 Notifications Silenced
+Push alerts are muted. Toggle **Push Alerts** in workspace controls to re-enable.
+:::
+:::
+
+===
+
+### Live Timers & Formatting Filters (`relativeTime` & `countdown`)
+
+Client-side live formatting filters calculate relative durations and countdowns without document re-parses:
+
+::: row
+::: card
+#### ⏱️ Real-Time Relative Timestamps
+- **Last Cloud Sync**: {{ lastSyncTime | relativeTime }}
+- **Database Backup**: {{ backupTime || relative }}
+- **Deployment Status**: Deployed {{ deploymentOffset | relativeTime }}
+:::
+
+::: card
+#### ⏳ Active Countdown Timers
+- **Flash Sale Expires**: {{ promoEndsIn | countdown }}
+- **Session Timeout**: {{ sessionRemaining || countdown }}
+- **Daily Lockout**: {{ dailyLockout | countdown }}
+:::
+:::
+
+===
+
+### Loading Shimmer & Skeleton Containers (`::: skeleton` & `::: card+skeleton`)
+
+Skeletons provide smooth loading states without layout jumps. Pairing `card+skeleton` with an inline condition (`if:!isLoading`) automatically renders the active card when ready and redacts children into shimmering placeholder bars while loading:
+
+??? isLoading
+typeOf: toggle
+label: Simulate Network Loading
+---
+Toggle to preview the automatic shimmering skeleton fallback
+???
+
+::: card+skeleton if:!isLoading
+### 📦 Order #MD-9042
+Shipped via FedEx Express Priority. Tracking updates are streamed in real time.
+
+- **Carrier**: FedEx Priority Overnight
+- **Status**: Out for Delivery · {{ lastSyncTime | relativeTime }}
+- **Destination**: San Francisco, CA
+
+[Track Package](action:trackOrder){primary}
+:::
+
+::: row
+::: skeleton
+### Pending Edge Cluster
+Allocating container compute node...
+:::
+
+::: skeleton
+### Analytics Worker
+Synchronizing metric pipeline...
+:::
+:::
+
+===
+
+### Custom Group Blocks (`style: custom`)
+
+Bespoke container styling with the consuming application's design system:
+
+#### 1. Custom View Decorator (`style: promoCard`)
+Rendered using a full SwiftUI view decorator (`.markdownBlockStyle(.group, style: .custom("promoCard"))`). MarkdownUI does not impose any layout (such as a VStack) or card decoration; the consuming application arranges the content (e.g., in a `VStack`) and takes full control of presentation:
+
+::: promoBanner
+style: promoCard
+---
+#### 🌟 Early Access: MarkdownUI v2.5
+Experience next-generation dynamic layouts, interactive form controls, and reactive variable interpolation with zero configuration.
+
+::: row
+!!! joinBeta
+trigger: open-url: https://github.com
+style: primary
+---
+Join Developer Preview →
+!!!
+::: spacer
+:::
+{purple}● Limited Spots{}
+:::
+:::
+
+#### 2. Custom Theme Configuration (`style: statCard`)
+Configured using universal design system tokens (`.markdownGroupTheme(.custom("statCard"))`) for custom background tint, borders, and corner radii inside an autonomous grid:
+
+::: grid
+::: stat1
+style: statCard
+---
+**Active Installs**
+### 124,500+
+{green}↑ 18.4% this month{}
+:::
+
+::: stat2
+style: statCard
+---
+**Median Latency**
+### 14.2 ms
+{teal}Global edge delivery{}
+:::
+:::
+
+===
+
+### Metric KPI Dashboard (`### $128k {+14.2%}`)
+
+Autonomous Key Performance Indicator cards with automatic delta trend capsules, inverted metric polarity, and period subtitles:
+
+::: grid
+::: card
+### $128,450 {+14.2%}
+**Monthly Recurring Revenue**
+vs. previous month
+:::
+
+::: card
+### 14,280 {+8.5%}
+**Active Subscriptions**
++1,120 net new this month
+:::
+
+::: card
+### 1.18% {-0.4% good}
+**Customer Churn**
+Lowest in 12 months
+:::
+
+::: card
+### 42ms {-18ms good period:"vs 30d SLA"}
+**P99 Edge Latency**
+Optimized CDN routing
+:::
+:::
+
+===
+
+### Dynamic Looped Records
+
+Data records defined via `@projects` loop automatically into cards:
+
+@projects([
+  {"name": "Apollo Engine", "status": "Active", "lead": "Sarah C.", "stars": "1.2k"},
+  {"name": "Hermes Gateway", "status": "In Review", "lead": "David K.", "stars": "840"},
+  {"name": "Atlas Cloud", "status": "Shipped", "lead": "Elena R.", "stars": "3.5k"},
+  {"name": "Orion Matrix", "status": "Active", "lead": "Marcus T.", "stars": "2.1k"}
+])
+
+::: grid
+~~~ projects as p
+::: card
+::: row
+#### {{p.name}}
+::: spacer
+:::
+⭐ {{p.stars}}
+:::
+
+**Lead**: {{p.lead}} · **Status**: {{p.status}}
+:::
+~~~
+:::
+
+===
+
+### Inline Styles & Rich Text
+
+Full inline Markdown syntax is supported out of the box:
+
+- **Bold text**, *italic emphasis*, and ***bold italic***
+- Underlined text: ++underlined with style++
+- Strikethrough: ~~outdated line~~
+- Superscripts & Subscripts: E = mc^2^ and H~2~O
+- Custom colors: {red}red{} · {green}green{} · {blue}blue{} · {accent}accent{}
+- Footnotes[^swift] are automatically linked definitions.
+
+| Feature | Dialect Support | Rendering Engine |
+| :--- | :---: | :--- |
+| **Inline Formatting** | CommonMark + GFM | Native AttributedString |
+| **Grid & Flow** | Custom Extension | Swift 2024 Layout Protocol |
+| **Forms & Actions** | Custom Extension | Stateful SwiftUI Components |
+
+```swift
+import SwiftUI
+import AMarkdownUI
+
+struct ContentView: View {
+    var body: some View {
+        MarkdownView(markdown: content)
+    }
+}
+```
+
+> **Design Principle**: Content and structure are declared in human-readable Markdown; presentation is delivered with the full expressiveness and performance of native SwiftUI.
+
+[^swift]: Swift 6 concurrency and SwiftUI unified layout protocols make reactive rendering instant.
+
+===
+
+### Alerts & Action Sheets
+
+`>>>` panels with `displayMode: alert` or `actionSheet` render as native system dialogs when their body is plain text + buttons, or automatically fall back to a strictly-modal rich card when the body contains structured content like a table.
+
+>>> confirmDeleteAlert
+title: Delete Album?
+displayMode: alert
+---
+This action cannot be undone.
+
+!!! cancelDeleteBtn
+style: secondary
+trigger: event:deleteCancelled
+---
+Cancel
+!!!
+
+!!! confirmDeleteBtn
+style: destructive
+trigger: event:deleteConfirmed
+---
+Delete
+!!!
+>>>
+
+>>> sortOptionsSheet
+title: Sort Albums By
+displayMode: actionSheet
+---
+!!! sortByName
+style: plain
+trigger: set:sortOrder=name
+---
+Name
+!!!
+
+!!! sortByDate
+style: plain
+trigger: set:sortOrder=date
+---
+Date Added
+!!!
+
+!!! sortByArtist
+style: plain
+trigger: set:sortOrder=artist
+---
+Artist
+!!!
+
+!!! sortCancelBtn
+style: secondary
+---
+Cancel
+!!!
+>>>
+
+>>> pricingConfirmAlert
+title: Confirm Plan Change
+displayMode: alert
+---
+
+| Plan | Price |
+| ---- | ----- |
+| Pro  | $12/mo |
+| Team | $49/mo |
+::: flow
+!!! cancelPlanBtn
+style: secondary
+---
+Cancel
+!!!
+
+!!! confirmPlanBtn
+style: primary
+trigger: event:planConfirmed
+---
+Subscribe
+!!!
+:::
+>>>
+
+::: flow
+!!! openConfirmDeleteBtn
+style: destructive
+trigger: open-panel:confirmDeleteAlert
+---
+Delete Album
+!!!
+!!! openSortSheetBtn
+style: secondary
+trigger: open-panel:sortOptionsSheet
+---
+Sort By…
+!!!
+!!! openPricingConfirmBtn
+style: primary
+trigger: open-panel:pricingConfirmAlert
+---
+Change Plan
+!!!
+:::
+
+===
+
+### Stateful Widgets & Progressive View Replacement
+
+Stateful widgets dynamically update their rendered content as state transitions occur. Below are two architectural demonstrations: a **Multi-State Switch (`||| switch`)** and an **In-Place Replaceable Slot (`>>>` panel with `mode: replace`)**.
+
+#### 1. Live Support Agent (`||| switch agentState`)
+
+Experience progressive, timed automated state transitions with live data binding:
+
+::: card
+||| switch agentState
+case idle:
+#### Need Live Assistance?
+Our customer support team is available 24/7. Connect with a live agent to discuss your **{{accountTier|Pro}}** workspace quota and billing.
+
+!!! connectAgentBtn
+trigger: set:agentState=connecting
+style: primary
+---
+Connect with Live Agent →
+!!!
+
+case connecting:
+after: 2s -> waiting
+#### Connecting to Support Network…
+Establishing a secure, encrypted session to the customer service dispatch queue. Please hold…
+
+case waiting:
+after: 3s -> connected
+#### Agent Dispatch Connected ✓
+Waiting for an available specialist to enter your session…
+
+case connected:
+#### Live Session with {{agentName}}
+{green}● Active Session{} · Dedicated Concierge
+
+Hello **{{userName}}**! I'm {{agentName}}. I see your account tier is **{{accountTier|Pro}}** with a quota of **{{usageLimit}} GB**. How may I assist you today?
+
+::: flow
+!!! extendQuotaBtn
+trigger: set:usageLimit=250
+style: secondary
+---
+Request +100 GB Quota
+!!!
+
+!!! closeChatBtn
+trigger: set:agentState=idle
+style: destructive
+---
+Close Session
+!!!
+:::
+
+default:
+Session ended.
+|||
+:::
+
+#### 2. Live Content Flow (`style: liveContent` → `||| switch`)
+
+Groups driven by `||| switch variableName` react instantly to host-pushed state via two-way binding `values: $mdData` (or `.markdownValueById($mdData)`) and the async `setData` callback on `.onMarkdownActionEvent`. The host sets `orderState = "processing"` before the network call, then pushes receipt fields and flips to `"completed"` when done — no SwiftUI injection needed:
+
+||| switch orderState
+case prompt:
+::: card
+#### Quick Dispatch Hardware Order
+Rapid replacement dispatch for your workstation tier (**{{accountTier|Pro}}**).
+
+::: neutralCard
+- **Package:** Thunderbolt 4 Pro Dock (140W) + 2m Braided Cable
+- **Service Tier:** Priority Same-Day Courier (Depot direct)
+- **Expedited Fee:** **$49.00** *(Billed to default payment method)*
+:::
+
+!!! submitQuickOrderBtn
+trigger: event:placeQuickOrder
+style: primary
+---
+Place Quick Dispatch Order ($49.00) →
+!!!
+:::
+
+case processing:
+announce: "Authorizing order. Please wait."
+::: neutralCard
+⏳ **Authorizing & Dispatching Order…**
+
+Connecting to logistics gateway · Verifying local warehouse inventory · Securing courier dispatch slot.
+
+{teal}Please wait — do not close this screen.{}
+:::
+
+case completed:
+announce: "Order confirmed and dispatched. Order ID #{{receipt.id}}."
+::: card
+#### ✅ Order Confirmed & Dispatched!
+{green}● Dispatched · Order ID: #{{receipt.id|MDUI-0000-X}}{}
+
+::: neutralCard
+- **Item:** Thunderbolt 4 Pro Dock (140W) + 2m Braided Cable
+- **Total Charged:** {{receipt.total|$49.00}}
+- **Estimated Arrival:** {{receipt.eta|Tomorrow by 10:00 AM}}
+- **Billed to:** {{receipt.billingLast4|Visa •••• 4242}}
+:::
+:::
+
+|||
+
+===
+
+### Native Charts & Visualizations
+
+MarkdownUI renders rich, native Swift Charts directly from standard Markdown tables inside chart containers. Titles, subtitles, and descriptions use standard Markdown typography with responsive container styling.
+
+::: barChart selection: selectedQuarter interactive
+#### Quarterly Revenue Performance
+Comparing fiscal years 2025 and 2026 across global territories. Tap or drag across quarters to inspect revenue data interactively.
+
+| Quarter | 2025 | 2026 |
+| :--- | ---: | ---: |
+| Q1 | $120k | $165k |
+| Q2 | $145k | $190k |
+| Q3 | $160k | $220k |
+| Q4 | $210k | $285k |
+:::
+
+::: card if: selectedQuarter
+#### Selected Quarter: {{selectedQuarter}}
+Revenue Value: **{{selectedValue}}** | Global performance metrics updated interactively.
+:::
+
+::: row
+::: lineChart interactive
+#### Active Subscriptions
+Monthly active subscriber growth.
+
+| Month | Growth |
+| :--- | ---: |
+| Jan | 12.5k |
+| Feb | 14.8k |
+| Mar | 18.2k |
+| Apr | 22.0k |
+| May | 27.5k |
+:::
+
+::: pieChart selection: selectedPlatform interactive
+#### Traffic by Device
+Breakdown of platform engagement. Tap a segment to inspect share.
+
+| Platform | Share |
+| :--- | ---: |
+| iOS | 54% |
+| macOS | 28% |
+| Web | 14% |
+| Flutter | 3.98% |
+| Other | 0.02% |
+:::
+:::
+
+::: card if: selectedPlatform
+#### Platform Selected: {{selectedPlatform}}
+Share: **{{selectedValue}}%** of total user engagement.
+:::
+
+::: areaChart interactive
+#### Storage Quota Utilization
+Aggregate cloud data consumption in Gigabytes.
+
+| Month | Stored |
+| :--- | ---: |
+| Jan | 45 |
+| Feb | 72 |
+| Mar | 110 |
+| Apr | 165 |
+| May | 230 |
+| Jun | 310 |
+:::
+
+::: row
+::: horizontalBarChart interactive
+#### Regional API Latency
+Response time benchmarks in milliseconds (lower is better).
+
+| Region | Latency |
+| :--- | ---: |
+| US-East | 24ms |
+| EU-West | 38ms |
+| AP-South | 62ms |
+| SA-East | 85ms |
+:::
+
+::: pointChart interactive
+#### Cluster Efficiency vs Load
+Correlation between compute load (%) and throughput (req/s).
+
+| Server | Load | Throughput |
+| :--- | ---: | ---: |
+| Node-A | 25 | 450 |
+| Node-B | 45 | 780 |
+| Node-C | 60 | 920 |
+| Node-D | 80 | 1150 |
+| Node-E | 95 | 1280 |
+:::
+:::
+
+::: barChart {same-color} interactive
+#### Revenue: 2025 vs 2026 (Unified Same-Color Modifier)
+Comparing 2025 and 2026 using the `{same-color}` modifier.
+
+| Quarter | 2025 | 2026 |
+| :--- | ---: | ---: |
+| Q1 | $120k | $165k |
+| Q2 | $145k | $190k |
+| Q3 | $160k | $220k |
+| Q4 | $210k | $285k |
+:::
+
+::: progressChart selection: selectedMilestone interactive
+#### Sprint Milestone Progress (0–100%)
+Live completion tracking across active engineering deliverables with 100% background track and overlapping progress. Tap any milestone to inspect.
+
+| Milestone | Completion |
+| :--- | ---: |
+| UI/UX Design System | 100% |
+| Core Parser Engine | 85% |
+| Swift Charts Integration | 68% |
+| E2E Testing Suite | 42% |
+| Documentation | 20% |
+:::
+
+::: card if: selectedMilestone
+#### Milestone: {{selectedMilestone}}
+Status: **{{selectedPercent}}** completed ({{selectedValue}} of {{selectedTotal}} points).
+:::
+
+
+@userName(Alex Morgan)
+@accountTier(pro)
+@userPhone(8005550199)
+@notifications(true)
+@usageLimit(120)
+@monthlyRate(49.00)
+@quotaUsed(0.68)
+@agentState(idle)
+@agentName(Sarah Jenkins)
+@orderState(prompt)
+@selectedQuarter(Q4)
+@selectedMilestone(Swift Charts Integration)
+@selectedPlatform(iOS)
+@isLoading(false)
+@lastSyncTime(-120)
+@backupTime(-3600)
+@deploymentOffset(-7200)
+@promoEndsIn(299)
+@sessionRemaining(1420)
+@dailyLockout(0)
