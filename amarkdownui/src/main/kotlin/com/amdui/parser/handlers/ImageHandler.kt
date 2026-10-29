@@ -30,12 +30,49 @@ class ImageHandler : MarkdownLineHandler {
         val alt = trimmed.substring(2, bracketClose)
         val url = trimmed.substring(afterBracket + 1, parenClose).trim()
 
+        var attrWidth: Double? = null
+        var attrHeight: Double? = null
+        var attrShape: String = "rounded"
+
+        var attrIndex = parenClose + 1
+        while (attrIndex < trimmed.length && trimmed[attrIndex] == ' ') {
+            attrIndex++
+        }
+        if (attrIndex < trimmed.length && trimmed[attrIndex] == '{' && trimmed.endsWith("}")) {
+            val attrContent = trimmed.substring(attrIndex + 1, trimmed.length - 1).trim()
+            for (part in attrContent.split(Regex("""\s+"""))) {
+                val kv = part.split(':')
+                if (kv.size == 2) {
+                    val key = kv[0].trim().lowercase()
+                    val value = kv[1].trim()
+                    when (key) {
+                        "style" -> attrShape = value
+                        "width" -> attrWidth = value.toDoubleOrNull()
+                        "height" -> attrHeight = value.toDoubleOrNull()
+                        "size" -> {
+                            if (value.contains('x')) {
+                                attrWidth = value.substringBefore('x').toDoubleOrNull()
+                                attrHeight = value.substringAfter('x').toDoubleOrNull()
+                            } else {
+                                val d = value.toDoubleOrNull()
+                                attrWidth = d
+                                attrHeight = d
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         context.closeImplicitBlocks()
 
         val tag = MarkdownTag.Image(
             url = url,
             alt = alt,
-            title = null
+            title = null,
+            width = attrWidth,
+            height = attrHeight,
+            shape = attrShape
         )
         context.startElement(tag)
         context.endElement(tag)

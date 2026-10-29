@@ -35,12 +35,15 @@ fun MarkdownFlowLayout(
         val hSpacingPx = horizontalSpacing.roundToPx()
         val vSpacingPx = verticalSpacing.roundToPx()
 
-        data class ItemPosition(val placeable: Placeable, val x: Int, val y: Int)
+        data class ItemPosition(val placeable: Placeable, val x: Int, val row: Int)
         val positioned = mutableListOf<ItemPosition>()
+        val rowHeights = mutableListOf<Int>()
+        val rowYs = mutableListOf<Int>()
 
         var curX = 0
         var curY = 0
         var maxRowHeight = 0
+        var currentRow = 0
         var maxObservedWidth = 0
 
         for (measurable in measurables) {
@@ -55,23 +58,31 @@ fun MarkdownFlowLayout(
 
             if (curX > 0 && curX + placeable.width > containerWidth) {
                 // Wrap to next line
+                rowHeights.add(maxRowHeight)
+                rowYs.add(curY)
                 curY += maxRowHeight + vSpacingPx
                 curX = 0
                 maxRowHeight = 0
+                currentRow++
             }
 
-            positioned.add(ItemPosition(placeable, curX, curY))
+            positioned.add(ItemPosition(placeable, curX, currentRow))
             curX += placeable.width + hSpacingPx
             maxRowHeight = max(maxRowHeight, placeable.height)
             maxObservedWidth = max(maxObservedWidth, curX - hSpacingPx)
         }
+        rowHeights.add(maxRowHeight)
+        rowYs.add(curY)
 
         val totalHeight = curY + maxRowHeight
         val finalWidth = if (constraints.hasBoundedWidth) containerWidth else maxObservedWidth
 
         layout(finalWidth, totalHeight) {
             for (item in positioned) {
-                item.placeable.placeRelative(item.x, item.y)
+                val rHeight = rowHeights[item.row]
+                val rY = rowYs[item.row]
+                val yOffset = rY + (rHeight - item.placeable.height) / 2
+                item.placeable.placeRelative(item.x, yOffset)
             }
         }
     }

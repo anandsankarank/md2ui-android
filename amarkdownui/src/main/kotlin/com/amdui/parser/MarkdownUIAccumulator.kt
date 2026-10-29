@@ -97,7 +97,16 @@ class MarkdownUIAccumulator : MarkdownSAXParserListener {
             is MarkdownTag.Input -> appendBlock(MarkdownBlockType.InputBlock(tag.input))
             is MarkdownTag.CodeBlock -> appendBlock(MarkdownBlockType.CodeBlock(tag.language, tag.code))
             is MarkdownTag.Divider -> appendBlock(MarkdownBlockType.DividerBlock(tag.isFullBleed))
-            is MarkdownTag.Image -> appendBlock(MarkdownBlockType.ImageBlock(tag.url, tag.alt, tag.title))
+            is MarkdownTag.Image -> appendBlock(
+                MarkdownBlockType.ImageBlock(
+                    url = tag.url,
+                    alt = tag.alt,
+                    title = tag.title,
+                    width = tag.width,
+                    height = tag.height,
+                    shape = tag.shape
+                )
+            )
             is MarkdownTag.TableRow -> {
                 val current = blockStack.peek()
                 if (current is AccumulatorNode.TableNode) {

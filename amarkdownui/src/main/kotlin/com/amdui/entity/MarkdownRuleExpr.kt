@@ -75,8 +75,8 @@ sealed class MarkdownRuleExpr {
                 when (val v = resolveField(field, state)) {
                     null -> false
                     is MarkdownVariable.BoolVal -> v.value
-                    is MarkdownVariable.StringVal -> v.value.isNotEmpty()
-                    is MarkdownVariable.NumberVal -> true
+                    is MarkdownVariable.StringVal -> v.value.isNotEmpty() && !v.value.equals("false", ignoreCase = true) && v.value != "0"
+                    is MarkdownVariable.NumberVal -> v.value != 0.0
                     is MarkdownVariable.ArrayVal -> v.items.isNotEmpty()
                     is MarkdownVariable.ObjectVal -> v.properties.isNotEmpty()
                     is MarkdownVariable.DateVal -> true
@@ -84,92 +84,116 @@ sealed class MarkdownRuleExpr {
             }
         }
         is Equals -> {
-            val v = state[field]
+            val v = resolveField(field, state)
+            val expectedVal = value.trim('\'', '"')
             when (v) {
                 is MarkdownVariable.ArrayVal -> {
                     val valueTokens = if (value.contains(",") || (value.startsWith("[") && value.endsWith("]"))) {
                         value.trim().trim('[', ']').split(",").map { it.trim().trim('"', '\'') }
                     } else {
-                        listOf(value.trim().trim('"', '\''))
+                        listOf(expectedVal)
                     }
-                    v.items.any { item -> valueTokens.any { it.equals(item.asString(), ignoreCase = true) } }
+                    v.items.any { item -> valueTokens.any { it.equals(item.asString().trim('\'', '"'), ignoreCase = true) } }
+                }
+                is MarkdownVariable.NumberVal -> {
+                    val num = expectedVal.toDoubleOrNull()
+                    if (num != null) v.value == num else v.asString() == expectedVal
+                }
+                is MarkdownVariable.BoolVal -> {
+                    val b = expectedVal.toBooleanStrictOrNull()
+                    if (b != null) v.value == b else v.asString() == expectedVal
                 }
                 else -> {
-                    val rawStr = v?.asString() ?: ""
+                    val rawStr = v?.asString()?.trim('\'', '"') ?: ""
                     if (value.startsWith("[") && value.endsWith("]")) {
                         val tokens = value.substring(1, value.length - 1).split(",").map { it.trim().trim('"', '\'') }
                         tokens.any { it.equals(rawStr, ignoreCase = true) }
                     } else {
-                        rawStr.equals(value, ignoreCase = true)
+                        rawStr.equals(expectedVal, ignoreCase = true)
                     }
                 }
             }
         }
         is NotEquals -> {
-            val v = state[field]
+            val v = resolveField(field, state)
+            val expectedVal = value.trim('\'', '"')
             when (v) {
                 is MarkdownVariable.ArrayVal -> {
                     val valueTokens = if (value.contains(",") || (value.startsWith("[") && value.endsWith("]"))) {
                         value.trim().trim('[', ']').split(",").map { it.trim().trim('"', '\'') }
                     } else {
-                        listOf(value.trim().trim('"', '\''))
+                        listOf(expectedVal)
                     }
-                    v.items.none { item -> valueTokens.any { it.equals(item.asString(), ignoreCase = true) } }
+                    v.items.none { item -> valueTokens.any { it.equals(item.asString().trim('\'', '"'), ignoreCase = true) } }
+                }
+                is MarkdownVariable.NumberVal -> {
+                    val num = expectedVal.toDoubleOrNull()
+                    if (num != null) v.value != num else v.asString() != expectedVal
+                }
+                is MarkdownVariable.BoolVal -> {
+                    val b = expectedVal.toBooleanStrictOrNull()
+                    if (b != null) v.value != b else v.asString() != expectedVal
                 }
                 else -> {
-                    val rawStr = v?.asString() ?: ""
+                    val rawStr = v?.asString()?.trim('\'', '"') ?: ""
                     if (value.startsWith("[") && value.endsWith("]")) {
                         val tokens = value.substring(1, value.length - 1).split(",").map { it.trim().trim('"', '\'') }
                         tokens.none { it.equals(rawStr, ignoreCase = true) }
                     } else {
-                        !rawStr.equals(value, ignoreCase = true)
+                        !rawStr.equals(expectedVal, ignoreCase = true)
                     }
                 }
             }
         }
         is EqualsField -> {
-            val lhsVal = state[lhsField]?.asString() ?: ""
-            val rhsVal = state[rhsField]?.asString() ?: ""
-            lhsVal == rhsVal
+            val lhsVal = resolveField(lhsField, state)?.asString()?.trim('\'', '"') ?: ""
+            val rhsVal = resolveField(rhsField, state)?.asString()?.trim('\'', '"') ?: ""
+            lhsVal.equals(rhsVal, ignoreCase = true)
         }
         is NotEqualsField -> {
-            val lhsVal = state[lhsField]?.asString() ?: ""
-            val rhsVal = state[rhsField]?.asString() ?: ""
-            lhsVal != rhsVal
+            val lhsVal = resolveField(lhsField, state)?.asString()?.trim('\'', '"') ?: ""
+            val rhsVal = resolveField(rhsField, state)?.asString()?.trim('\'', '"') ?: ""
+            !lhsVal.equals(rhsVal, ignoreCase = true)
         }
         is InSet -> {
-            val v = state[field]
+            val v = resolveField(field, state)
             when (v) {
-                is MarkdownVariable.ArrayVal -> v.items.any { item -> values.any { it.equals(item.asString(), ignoreCase = true) } }
-                else -> values.any { it.equals(v?.asString() ?: "", ignoreCase = true) }
+                is MarkdownVariable.ArrayVal -> v.items.any { item -> values.any { it.equals(item.asString().trim('\'', '"'), ignoreCase = true) } }
+                else -> {
+                    val raw = v?.asString()?.trim('\'', '"') ?: ""
+                    values.any { it.trim('\'', '"').equals(raw, ignoreCase = true) }
+                }
             }
         }
         is NotInSet -> {
-            val v = state[field]
+            val v = resolveField(field, state)
             when (v) {
-                is MarkdownVariable.ArrayVal -> v.items.none { item -> values.any { it.equals(item.asString(), ignoreCase = true) } }
-                else -> values.none { it.equals(v?.asString() ?: "", ignoreCase = true) }
+                is MarkdownVariable.ArrayVal -> v.items.none { item -> values.any { it.equals(item.asString().trim('\'', '"'), ignoreCase = true) } }
+                else -> {
+                    val raw = v?.asString()?.trim('\'', '"') ?: ""
+                    values.none { it.trim('\'', '"').equals(raw, ignoreCase = true) }
+                }
             }
         }
         is RegexMatch -> {
-            val v = state[field]?.asString() ?: ""
+            val v = resolveField(field, state)?.asString() ?: ""
             Regex(pattern).containsMatchIn(v)
         }
         is RegexNotMatch -> {
-            val v = state[field]?.asString() ?: ""
+            val v = resolveField(field, state)?.asString() ?: ""
             !Regex(pattern).containsMatchIn(v)
         }
-        is NumericLT -> (state[field]?.asNumber() ?: 0.0) < value
-        is NumericGT -> (state[field]?.asNumber() ?: 0.0) > value
-        is NumericLTE -> (state[field]?.asNumber() ?: 0.0) <= value
-        is NumericGTE -> (state[field]?.asNumber() ?: 0.0) >= value
+        is NumericLT -> (resolveField(field, state)?.asNumber() ?: 0.0) < value
+        is NumericGT -> (resolveField(field, state)?.asNumber() ?: 0.0) > value
+        is NumericLTE -> (resolveField(field, state)?.asNumber() ?: 0.0) <= value
+        is NumericGTE -> (resolveField(field, state)?.asNumber() ?: 0.0) >= value
 
-        is CountEQ -> getCount(state[field]) == count
-        is CountNEQ -> getCount(state[field]) != count
-        is CountLT -> getCount(state[field]) < count
-        is CountGT -> getCount(state[field]) > count
-        is CountLTE -> getCount(state[field]) <= count
-        is CountGTE -> getCount(state[field]) >= count
+        is CountEQ -> getCount(resolveField(field, state)) == count
+        is CountNEQ -> getCount(resolveField(field, state)) != count
+        is CountLT -> getCount(resolveField(field, state)) < count
+        is CountGT -> getCount(resolveField(field, state)) > count
+        is CountLTE -> getCount(resolveField(field, state)) <= count
+        is CountGTE -> getCount(resolveField(field, state)) >= count
     }
 
     private fun getCount(variable: MarkdownVariable?): Int = when (variable) {
@@ -186,6 +210,11 @@ sealed class MarkdownRuleExpr {
         if (clean.contains('[') && clean.contains(']')) {
             return com.amdui.parser.MarkdownArrayActionEngine.resolvePath(clean, state)
         }
-        return state.entries.firstOrNull { it.key.equals(clean, ignoreCase = true) }?.value
+        state.entries.firstOrNull { it.key.equals(clean, ignoreCase = true) }?.value?.let { return it }
+        if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(clean)) {
+            val num = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(clean, state)
+            if (num != null) return MarkdownVariable.NumberVal(num)
+        }
+        return null
     }
 }

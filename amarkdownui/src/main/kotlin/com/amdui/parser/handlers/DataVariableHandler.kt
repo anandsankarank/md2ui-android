@@ -147,6 +147,10 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
             if (eval != null) {
                 return MarkdownVariable.NumberVal(eval)
             }
+            val evalStr = com.amdui.parser.MarkdownArithmeticEvaluator.evaluateString(trimmed, context.variables)
+            if (evalStr != null) {
+                return MarkdownVariable.StringVal(evalStr)
+            }
         }
 
         return parseJsonOrPrimitive(trimmed)
@@ -166,6 +170,11 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
 
     private fun parseJsonOrPrimitive(raw: String): MarkdownVariable {
         val trimmed = raw.trim()
+        if (trimmed.equals("true", ignoreCase = true)) return MarkdownVariable.BoolVal(true)
+        if (trimmed.equals("false", ignoreCase = true)) return MarkdownVariable.BoolVal(false)
+        val num = trimmed.toDoubleOrNull()
+        if (num != null) return MarkdownVariable.NumberVal(num)
+
         try {
             if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
                 val array = JSONArray(trimmed)
@@ -192,7 +201,7 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
             val inner = trimmed.substring(1, trimmed.length - 1).trim()
             if (inner.isEmpty()) return MarkdownVariable.ArrayVal(emptyList())
             val items = inner.split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
-            return MarkdownVariable.ArrayVal(items.map { MarkdownVariable.parseDateOrString(it) })
+            return MarkdownVariable.ArrayVal(items.map { parseJsonOrPrimitive(it) })
         }
 
         return MarkdownVariable.parseDateOrString(trimmed)
@@ -217,6 +226,15 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
         }
         is Number -> MarkdownVariable.NumberVal(any.toDouble())
         is Boolean -> MarkdownVariable.BoolVal(any)
-        else -> MarkdownVariable.StringVal(any.toString())
+        else -> {
+            val str = any.toString()
+            if (str.equals("true", ignoreCase = true)) MarkdownVariable.BoolVal(true)
+            else if (str.equals("false", ignoreCase = true)) MarkdownVariable.BoolVal(false)
+            else {
+                val num = str.toDoubleOrNull()
+                if (num != null) MarkdownVariable.NumberVal(num)
+                else MarkdownVariable.parseDateOrString(str)
+            }
+        }
     }
 }

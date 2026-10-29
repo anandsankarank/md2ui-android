@@ -103,8 +103,15 @@ fun AdaptiveFlexLayout(
                 val available = max(0, containerWidth - totalGaps)
                 val baseItemWidth = available / count
 
-                var rowHeight = 0
+                var maxRowH = 0
                 val rowPlaceables = mutableListOf<Placeable>()
+                for (j in 0 until count) {
+                    val idx = row.indices[j]
+                    val itemW = if (j == count - 1) containerWidth - (baseItemWidth + spacingPx) * (count - 1) else baseItemWidth
+                    val intrinsicH = measurables[idx].maxIntrinsicHeight(itemW)
+                    maxRowH = max(maxRowH, intrinsicH)
+                }
+
                 for (j in 0 until count) {
                     val idx = row.indices[j]
                     val itemW = if (j == count - 1) containerWidth - (baseItemWidth + spacingPx) * (count - 1) else baseItemWidth
@@ -112,14 +119,15 @@ fun AdaptiveFlexLayout(
                         Constraints(
                             minWidth = itemW,
                             maxWidth = itemW,
-                            minHeight = 0,
+                            minHeight = maxRowH,
                             maxHeight = Constraints.Infinity
                         )
                     )
                     rowPlaceables.add(placeable)
                     placeables[idx] = placeable
-                    rowHeight = max(rowHeight, placeable.height)
+                    maxRowH = max(maxRowH, placeable.height)
                 }
+                val rowHeight = maxRowH
 
                 var curX = 0
                 for (j in 0 until count) {

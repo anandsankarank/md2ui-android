@@ -153,13 +153,13 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 if (lower == "if:") {
                     i++
                     if (i < parts.size) {
-                        attributes["if"] = parts[i].trim().trim('"', '\'')
+                        attributes["if"] = unquote(parts[i].trim())
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("if:")) {
-                    attributes["if"] = cleanPart.substring(3).trim().trim('"', '\'')
+                    attributes["if"] = unquote(cleanPart.substring(3).trim())
                     i++
                     continue
                 }
@@ -167,13 +167,13 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 if (lower == "unless:") {
                     i++
                     if (i < parts.size) {
-                        attributes["unless"] = parts[i].trim().trim('"', '\'')
+                        attributes["unless"] = unquote(parts[i].trim())
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("unless:")) {
-                    attributes["unless"] = cleanPart.substring(7).trim().trim('"', '\'')
+                    attributes["unless"] = unquote(cleanPart.substring(7).trim())
                     i++
                     continue
                 }
@@ -359,7 +359,7 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
 
             val lower = trimmed.lowercase()
             if (lower.startsWith("bg-image:") || lower.startsWith("bg_image:") || lower.startsWith("bgimage:")) {
-                val value = trimmed.substringAfter(':').trim().trim('"', '\'')
+                val value = unquote(trimmed.substringAfter(':').trim())
                 if (value.isNotEmpty()) {
                     top.attributes["bg-image"] = value
                     top.attributes["bgImage"] = value
@@ -367,35 +367,37 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 return
             }
             if (lower.startsWith("style:")) {
-                val s = trimmed.substringAfter(':').trim().trim('"', '\'')
+                val s = unquote(trimmed.substringAfter(':').trim())
                 top.style = MarkdownGroup.Style.fromString(s, top.attributes)
                 top.attributes["style"] = s
                 return
             }
             if (lower.startsWith("layout:")) {
-                val l = trimmed.substringAfter(':').trim().trim('"', '\'')
+                val l = unquote(trimmed.substringAfter(':').trim())
                 MarkdownGroup.Layout.fromString(l)?.let { top.layout = it }
                 top.attributes["layout"] = l
                 return
             }
             if (lower.startsWith("if:")) {
-                val expr = trimmed.substringAfter("if:").trim().trim('"', '\'')
+                val expr = unquote(trimmed.substringAfter("if:").trim())
                 top.attributes["if"] = expr
                 return
             }
             if (lower.startsWith("unless:")) {
-                val expr = trimmed.substringAfter("unless:").trim().trim('"', '\'')
+                val expr = unquote(trimmed.substringAfter("unless:").trim())
                 top.attributes["unless"] = expr
                 return
             }
             if (trimmed.contains(':')) {
                 val k = trimmed.substringBefore(':').trim()
-                val v = trimmed.substringAfter(':').trim().trim('"', '\'')
-                top.attributes[k] = v
-                if (k.equals("id", ignoreCase = true) && top.id == null) {
-                    top.id = v
+                if (k.lowercase() in KNOWN_HEADER_KEYS) {
+                    val v = unquote(trimmed.substringAfter(':').trim())
+                    top.attributes[k] = v
+                    if (k.equals("id", ignoreCase = true) && top.id == null) {
+                        top.id = v
+                    }
+                    return
                 }
-                return
             }
         }
     }
@@ -469,21 +471,21 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
             if (lower == "if:") {
                 tokenIdx++
                 if (tokenIdx < tokens.size) {
-                    attributes["if"] = tokens[tokenIdx].trim().trim('"', '\'')
+                    attributes["if"] = unquote(tokens[tokenIdx].trim())
                     tokenIdx++
                 }
             } else if (lower.startsWith("if:")) {
-                val expr = clean.substring(3).trim().trim('"', '\'')
+                val expr = unquote(clean.substring(3).trim())
                 attributes["if"] = expr
                 tokenIdx++
             } else if (lower == "unless:") {
                 tokenIdx++
                 if (tokenIdx < tokens.size) {
-                    attributes["unless"] = tokens[tokenIdx].trim().trim('"', '\'')
+                    attributes["unless"] = unquote(tokens[tokenIdx].trim())
                     tokenIdx++
                 }
             } else if (lower.startsWith("unless:")) {
-                val expr = clean.substring(7).trim().trim('"', '\'')
+                val expr = unquote(clean.substring(7).trim())
                 attributes["unless"] = expr
                 tokenIdx++
             } else if (lower.startsWith("id:")) {
@@ -721,21 +723,32 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         return results
     }
 
+    private val KNOWN_HEADER_KEYS = setOf(
+        "bg-image", "bg_image", "bgimage", "style", "layout", "if", "unless", "id",
+        "columns", "min-cell-width", "min-width", "color", "palette", "selection",
+        "bind", "onselect", "trigger", "interactive"
+    )
+
     private fun isHeaderAttribute(trimmed: String): Boolean {
         if (trimmed.isEmpty()) return false
         if (trimmed == "---") return true
-        val lower = trimmed.lowercase()
-        if (lower.startsWith("bg-image:") || lower.startsWith("bg_image:") || lower.startsWith("bgimage:")) return true
-        if (lower.startsWith("style:") || lower.startsWith("layout:") || lower.startsWith("if:") || lower.startsWith("unless:") || lower.startsWith("id:")) return true
-        if (lower.startsWith("columns:") || lower.startsWith("min-cell-width:") || lower.startsWith("min-width:")) return true
         val colonIdx = trimmed.indexOf(':')
         if (colonIdx > 0) {
-            val firstChar = trimmed[0]
-            if (firstChar in setOf('[', '!', '?', '#', '`', '>', '|', '^', '@', '~', '+', '*', '-', '{', '(')) return false
-            val key = trimmed.substring(0, colonIdx).trim()
-            return key.isNotEmpty() && !key.contains(' ') && key.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+            val key = trimmed.substring(0, colonIdx).trim().lowercase()
+            return key in KNOWN_HEADER_KEYS
         }
         return false
+    }
+
+    private fun unquote(s: String): String {
+        val trimmed = s.trim()
+        if (trimmed.length >= 2) {
+            if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+                (trimmed.startsWith('\'') && trimmed.endsWith('\''))) {
+                return trimmed.substring(1, trimmed.length - 1)
+            }
+        }
+        return trimmed
     }
 
     private fun tokenize(input: String): List<String> {

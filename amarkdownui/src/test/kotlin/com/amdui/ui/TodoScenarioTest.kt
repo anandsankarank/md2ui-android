@@ -184,4 +184,60 @@ class TodoScenarioTest {
         val filledState = mapOf("newTaskTitle" to com.amdui.entity.MarkdownVariable.StringVal("Buy groceries"))
         assertFalse(expr.evaluate(filledState))
     }
+
+    @Test
+    fun testFullTodoDocumentParsing() {
+        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/Todo.mdui")
+        val md = file.readText()
+        val (parser, blocks) = parseToBlocks(md)
+
+        // Verify initial variables loaded
+        assertTrue(parser.parsedRecords.containsKey("tasks"))
+        assertEquals(3, parser.parsedRecords["tasks"]?.size)
+
+        // Verify top-level blocks
+        assertTrue(blocks.isNotEmpty())
+        val headers = blocks.filterIsInstance<MarkdownBlockType.Header>()
+        assertTrue(headers.any { it.text.contains("Sprint Task Tracker") })
+        assertTrue(headers.any { it.text.contains("Tasks") })
+        assertTrue(headers.any { it.text.contains("Add New Task") })
+
+        // Find the card containing tasks with loop expanded
+        val taskCard = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().firstOrNull {
+            it.attributes["if"]?.contains("totalTasks") == true
+        }
+        assertNotNull("Task card with totalTasks > 0 condition should exist", taskCard)
+        assertEquals(MarkdownGroup.Style.Card, taskCard?.style)
+
+        // The card should have children from the loop expansion
+        val rows = taskCard?.children?.filterIsInstance<MarkdownBlockType.GroupBlock>()?.filter {
+            it.layout == MarkdownGroup.Layout.Row
+        } ?: emptyList()
+        assertEquals(3, rows.size)
+
+        // Each row should contain an input block (toggle) and an action block (delete)
+        for (row in rows) {
+            val input = row.children.filterIsInstance<MarkdownBlockType.InputBlock>().firstOrNull()
+            assertNotNull("Each task row must have an input toggle", input)
+            assertTrue(input!!.input.id.startsWith("tasks["))
+
+            val action = row.children.filterIsInstance<MarkdownBlockType.ActionBlock>().firstOrNull()
+            assertNotNull("Each task row must have a delete action", action)
+            assertTrue(action!!.action.trigger is MarkdownAction.Trigger.RemoveItem)
+        }
+
+        // Find Add New Task card+row
+        val addCard = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().lastOrNull {
+            it.layout == MarkdownGroup.Layout.Row && it.style == MarkdownGroup.Style.Card
+        }
+        assertNotNull("Add task card+row should exist", addCard)
+        val newTaskInput = addCard?.children?.filterIsInstance<MarkdownBlockType.InputBlock>()?.firstOrNull()
+        assertNotNull(newTaskInput)
+        assertEquals("newTaskTitle", newTaskInput?.input?.id)
+
+        val addTaskBtn = addCard?.children?.filterIsInstance<MarkdownBlockType.ActionBlock>()?.firstOrNull()
+        assertNotNull(addTaskBtn)
+        assertTrue(addTaskBtn!!.action.trigger is MarkdownAction.Trigger.Composite)
+    }
 }
+

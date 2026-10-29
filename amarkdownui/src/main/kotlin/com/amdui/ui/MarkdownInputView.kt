@@ -3,11 +3,13 @@ package com.amdui.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,8 +60,9 @@ fun MarkdownInputView(
     val currentValue = state?.value?.get(input.id)
         ?: if (input.id.contains('[') && input.id.contains(']')) com.amdui.parser.MarkdownArrayActionEngine.resolvePath(input.id, state?.value ?: emptyMap()) else null
     val isChipItem = (input.type == MarkdownInput.InputType.Selections || input.type == MarkdownInput.InputType.SingleSelection) && input.options.isEmpty()
+    val isFull = input.attributes["full"] == "true"
 
-    val containerModifier = if (isChipItem && input.attributes["style"] != "card") modifier else modifier.fillMaxWidth()
+    val containerModifier = if (isChipItem && !isFull) modifier else modifier.fillMaxWidth()
 
     val textFieldColors = if (isDarkBg) {
         OutlinedTextFieldDefaults.colors(
@@ -413,6 +416,7 @@ fun MarkdownInputView(
                         else -> false
                     }
                     val isCard = input.attributes["style"] == "card"
+                    val isFull = input.attributes["full"] == "true"
 
                     val toggleSelection: () -> Unit = {
                         state?.let { holder ->
@@ -433,10 +437,10 @@ fun MarkdownInputView(
                         }
                     }
 
-                    if (isCard) {
+                    if (isCard && isFull) {
                         OutlinedCard(
                             onClick = toggleSelection,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.outlinedCardColors(
                                 containerColor = if (isSelected) {
@@ -469,6 +473,34 @@ fun MarkdownInputView(
                                     text = input.label ?: input.id,
                                     variables = state?.value ?: emptyMap(),
                                     modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    } else if (isCard) {
+                        OutlinedCard(
+                            onClick = toggleSelection,
+                            modifier = modifier.heightIn(min = 40.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.outlinedCardColors(
+                                containerColor = if (isSelected) {
+                                    if (isDarkBg) theme.colors.primary.copy(alpha = 0.25f) else theme.colors.primary.copy(alpha = 0.12f)
+                                } else {
+                                    if (isDarkBg) Color.White.copy(alpha = 0.06f) else theme.colors.surface
+                                }
+                            ),
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) theme.colors.primary else (if (isDarkBg) Color.White.copy(alpha = 0.25f) else theme.colors.border)
+                            )
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MarkdownTextView(
+                                    text = input.label ?: input.id,
+                                    variables = state?.value ?: emptyMap(),
+                                    color = if (isSelected) theme.colors.primary else (if (isDarkBg) Color.White else theme.colors.onSurface)
                                 )
                             }
                         }

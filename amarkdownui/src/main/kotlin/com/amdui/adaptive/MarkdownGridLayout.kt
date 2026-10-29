@@ -68,13 +68,23 @@ fun MarkdownGridLayout(
 
         for (row in 0 until numRows) {
             var maxRowH = 0
+            // Pass 1: Compute maximum intrinsic height for this row
+            for (col in 0 until effectiveColumns) {
+                val index = row * effectiveColumns + col
+                if (index < measurables.size) {
+                    val intrinsicH = measurables[index].maxIntrinsicHeight(cellWidth)
+                    maxRowH = max(maxRowH, intrinsicH)
+                }
+            }
+
+            // Pass 2: Measure each cell with minHeight = maxRowH so all cells in the row match height
             for (col in 0 until effectiveColumns) {
                 val index = row * effectiveColumns + col
                 if (index < measurables.size) {
                     val childConstraints = Constraints(
                         minWidth = cellWidth,
                         maxWidth = cellWidth,
-                        minHeight = 0,
+                        minHeight = maxRowH,
                         maxHeight = Constraints.Infinity
                     )
                     val placeable = measurables[index].measure(childConstraints)

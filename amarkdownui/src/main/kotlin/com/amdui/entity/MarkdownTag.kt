@@ -68,7 +68,10 @@ sealed class MarkdownTag {
     data class Image(
         val url: String,
         val alt: String,
-        val title: String? = null
+        val title: String? = null,
+        val width: Double? = null,
+        val height: Double? = null,
+        val shape: String = "rounded"
     ) : MarkdownTag()
 
     enum class TableAlignment {

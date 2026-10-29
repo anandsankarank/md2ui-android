@@ -6,6 +6,7 @@ import com.amdui.entity.MarkdownGroup
 import com.amdui.entity.MarkdownRuleExpr
 import com.amdui.entity.MarkdownVariable
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -498,5 +499,66 @@ class MarkdownSAXParserTest {
         assertEquals("item-1", accordions[0].accordion.id)
         assertEquals("item-2", accordions[1].accordion.id)
     }
+
+    @Test
+    fun testCheckoutParsing() {
+        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/Checkout.mdui")
+        val md = file.readText()
+
+        val (parser, blocks) = parseToBlocks(md)
+        val variables = parser.variables
+
+        assertEquals("cart", variables["checkoutStep"]?.asString())
+        assertEquals(1.0, variables["headphoneQty"]?.asNumber())
+        assertEquals(199.0, variables["headphonePrice"]?.asNumber())
+
+        val cartCard = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>()
+            .firstOrNull { it.attributes["if"]?.contains("checkoutStep") == true }
+        assertNotNull(cartCard)
+
+        val ifExpr = cartCard!!.attributes["if"]!!
+        val expr = MarkdownRuleExprParser.parse(ifExpr)
+        assertTrue(expr.evaluate(variables))
+
+        // Check headphone item column is present and active
+        val headphoneCol = cartCard.children.filterIsInstance<MarkdownBlockType.GroupBlock>()
+            .firstOrNull { it.attributes["if"]?.contains("headphoneQty") == true }
+        assertNotNull(headphoneCol)
+        assertTrue(MarkdownRuleExprParser.parse(headphoneCol!!.attributes["if"]!!).evaluate(variables))
+
+        // Check image has parsed width and height 72
+        val row = headphoneCol.children.filterIsInstance<MarkdownBlockType.GroupBlock>().first()
+        val img = row.children.filterIsInstance<MarkdownBlockType.ImageBlock>().first()
+        assertEquals(72.0, img.width)
+        assertEquals(72.0, img.height)
+
+        // Compound rule evaluation test
+        val emptyCartExpr = MarkdownRuleExprParser.parse("headphoneQty == 0 and cableQty == 0 and walletQty == 0")
+        assertFalse(emptyCartExpr.evaluate(variables))
+    }
+
+    @Test
+    fun testAppointmentSurveyParsing() {
+        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/AppointmentSurvey.mdui")
+        val md = file.readText()
+
+        val (parser, blocks) = parseToBlocks(md)
+        val variables = parser.variables
+
+        // surveySubmitted should be BoolVal(false)
+        val surveySubmitted = variables["surveySubmitted"]
+        assertNotNull(surveySubmitted)
+        assertTrue(surveySubmitted is com.amdui.entity.MarkdownVariable.BoolVal)
+        assertFalse((surveySubmitted as com.amdui.entity.MarkdownVariable.BoolVal).value)
+
+        // Truthy should evaluate to false
+        val surveySubmittedExpr = MarkdownRuleExprParser.parse("surveySubmitted")
+        assertFalse(surveySubmittedExpr.evaluate(variables))
+
+        // Question 1 condition check
+        val q1Expr = MarkdownRuleExprParser.parse("questionIndex == 1")
+        assertTrue(q1Expr.evaluate(variables))
+    }
 }
+
 

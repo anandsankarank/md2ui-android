@@ -81,6 +81,9 @@ sealed class MarkdownBlockType {
     data class ImageBlock(
         val url: String,
         val alt: String,
-        val title: String? = null
+        val title: String? = null,
+        val width: Double? = null,
+        val height: Double? = null,
+        val shape: String = "rounded"
     ) : MarkdownBlockType()
 }

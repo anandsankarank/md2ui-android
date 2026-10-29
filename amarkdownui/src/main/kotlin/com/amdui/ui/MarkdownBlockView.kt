@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
@@ -142,7 +144,9 @@ fun MarkdownBlockView(
             }
 
             val activeChildren = if (isTrue) block.trueChildren else block.elseChildren
-            if (activeChildren.isNotEmpty()) {
+            if (activeChildren.size == 1) {
+                MarkdownBlockView(activeChildren[0], modifier = modifier, state = state, onAction = onAction)
+            } else if (activeChildren.isNotEmpty()) {
                 Column(modifier = modifier) {
                     activeChildren.forEachIndexed { idx, child ->
                         MarkdownBlockView(child, state = state, onAction = onAction)
@@ -258,20 +262,27 @@ fun MarkdownBlockView(
         }
 
         is MarkdownBlockType.ImageBlock -> {
-            Box(
-                modifier = modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(theme.colors.surfaceVariant)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "🖼️ ${block.alt.ifEmpty { block.url }}",
-                    fontSize = 13.sp,
-                    color = theme.colors.onSurfaceSecondary
-                )
+            val imageShape = when (block.shape.lowercase()) {
+                "circle" -> CircleShape
+                "square", "original" -> RoundedCornerShape(0.dp)
+                else -> RoundedCornerShape(8.dp)
             }
+            var imgModifier: Modifier = modifier
+            if (block.width != null && block.height != null) {
+                imgModifier = imgModifier.size(block.width.dp, block.height.dp)
+            } else if (block.width != null) {
+                imgModifier = imgModifier.width(block.width.dp)
+            } else if (block.height != null) {
+                imgModifier = imgModifier.height(block.height.dp)
+            }
+            imgModifier = imgModifier.clip(imageShape)
+
+            AsyncImage(
+                model = block.url,
+                contentDescription = block.alt.ifEmpty { null },
+                contentScale = ContentScale.Crop,
+                modifier = imgModifier
+            )
         }
 
         is MarkdownBlockType.ListItemBlock -> {
@@ -518,9 +529,7 @@ private fun renderGroupBlock(
                 when (group.layout) {
                     MarkdownGroup.Layout.Column -> {
                         AdaptiveVerticalLayout(spacing = theme.dimensions.contentSpacing) {
-                            for (child in group.children) {
-                                MarkdownBlockView(child, state = state, onAction = onAction)
-                            }
+                            RenderGroupChildren(group.children, state = state, onAction = onAction)
                         }
                     }
 
@@ -531,17 +540,13 @@ private fun renderGroupBlock(
                             spacing = theme.dimensions.contentSpacing,
                             minCellWidth = theme.dimensions.gridMinCellWidth
                         ) {
-                            for (child in group.children) {
-                                MarkdownBlockView(child, state = state, onAction = onAction)
-                            }
+                            RenderGroupChildren(group.children, state = state, onAction = onAction)
                         }
                     }
 
                     MarkdownGroup.Layout.Auto -> {
                         AdaptiveFlexLayout(spacing = theme.dimensions.contentSpacing) {
-                            for (child in group.children) {
-                                MarkdownBlockView(child, state = state, onAction = onAction)
-                            }
+                            RenderGroupChildren(group.children, state = state, onAction = onAction)
                         }
                     }
 
@@ -550,9 +555,7 @@ private fun renderGroupBlock(
                             horizontalSpacing = 8.dp,
                             verticalSpacing = 8.dp
                         ) {
-                            for (child in group.children) {
-                                MarkdownBlockView(child, state = state, onAction = onAction)
-                            }
+                            RenderGroupChildren(group.children, state = state, onAction = onAction)
                         }
                     }
 
@@ -568,16 +571,23 @@ private fun renderGroupBlock(
                     }
 
                     MarkdownGroup.Layout.Row -> {
+                        val allGroups = group.children.filter { !(it is MarkdownBlockType.GroupBlock && it.style is MarkdownGroup.Style.Spacer) }
+                            .all { it is MarkdownBlockType.GroupBlock }
+                        val rowAlignment = if (allGroups && group.children.isNotEmpty()) Alignment.Top else Alignment.CenterVertically
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Top,
+                            verticalAlignment = rowAlignment,
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.dimensions.contentSpacing)
                         ) {
-                            val nonSpacerCount = group.children.count { !(it is MarkdownBlockType.GroupBlock && it.style is MarkdownGroup.Style.Spacer) }
                             for (child in group.children) {
                                 if (child is MarkdownBlockType.GroupBlock && child.style is MarkdownGroup.Style.Spacer) {
                                     Spacer(modifier = Modifier.weight(1f))
-                                } else if (child is MarkdownBlockType.GroupBlock || child is MarkdownBlockType.InputBlock || nonSpacerCount > 1) {
+                                } else if (child is MarkdownBlockType.ActionBlock) {
+                                    MarkdownBlockView(child, state = state, onAction = onAction)
+                                } else if (child is MarkdownBlockType.ImageBlock) {
+                                    val imgMod = if (child.width == null && child.height == null) Modifier.size(72.dp) else Modifier
+                                    MarkdownBlockView(child, modifier = imgMod, state = state, onAction = onAction)
+                                } else if (group.children.size > 1) {
                                     Box(modifier = Modifier.weight(1f)) {
                                         MarkdownBlockView(child, state = state, onAction = onAction)
                                     }
@@ -589,6 +599,37 @@ private fun renderGroupBlock(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RenderGroupChildren(
+    children: List<MarkdownBlockType>,
+    state: MutableState<Map<String, MarkdownVariable>>?,
+    onAction: ((MarkdownAction) -> Unit)?
+) {
+    val variables = state?.value ?: emptyMap()
+    for (child in children) {
+        if (child is MarkdownBlockType.LoopBlock) {
+            val listVar = variables[child.dataset]
+            val items = (listVar as? MarkdownVariable.ArrayVal)?.items ?: emptyList()
+            for ((idx, item) in items.withIndex()) {
+                val loopVariables = variables.toMutableMap()
+                loopVariables[child.alias] = item
+                val flattened = item.flatten(child.alias)
+                loopVariables.putAll(flattened)
+                loopVariables["${child.alias}_index"] = MarkdownVariable.NumberVal(idx.toDouble())
+
+                val scopedState = androidx.compose.runtime.remember(item) {
+                    androidx.compose.runtime.mutableStateOf(loopVariables.toMap())
+                }
+                for (templateChild in child.templateChildren) {
+                    MarkdownBlockView(templateChild, state = scopedState, onAction = onAction)
+                }
+            }
+        } else {
+            MarkdownBlockView(child, state = state, onAction = onAction)
         }
     }
 }

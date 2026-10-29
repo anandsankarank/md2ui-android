@@ -20,6 +20,11 @@ object MarkdownRuleExprParser {
             return orParts.map { parse(it) }
                 .reduce { acc, expr -> MarkdownRuleExpr.Or(acc, expr) }
         }
+        val orWordParts = splitTopLevel(trimmed, "or")
+        if (orWordParts.size > 1) {
+            return orWordParts.map { parse(it) }
+                .reduce { acc, expr -> MarkdownRuleExpr.Or(acc, expr) }
+        }
 
         // Check for logical AND (outside parentheses)
         val andParts = splitTopLevel(trimmed, "&&")
@@ -27,8 +32,16 @@ object MarkdownRuleExprParser {
             return andParts.map { parse(it) }
                 .reduce { acc, expr -> MarkdownRuleExpr.And(acc, expr) }
         }
+        val andWordParts = splitTopLevel(trimmed, "and")
+        if (andWordParts.size > 1) {
+            return andWordParts.map { parse(it) }
+                .reduce { acc, expr -> MarkdownRuleExpr.And(acc, expr) }
+        }
 
         // Check for NOT
+        if (trimmed.startsWith("not ", ignoreCase = true)) {
+            return MarkdownRuleExpr.Not(parse(trimmed.substring(4).trim()))
+        }
         if (trimmed.startsWith("!") && !trimmed.startsWith("!=")) {
             return MarkdownRuleExpr.Not(parse(trimmed.substring(1).trim()))
         }
@@ -135,15 +148,34 @@ object MarkdownRuleExprParser {
         var depth = 0
         var lastIdx = 0
         var i = 0
+        val isWord = delimiter.all { it.isLetter() }
         while (i < input.length) {
             val ch = input[i]
             if (ch == '(' || ch == '[') depth++
             else if (ch == ')' || ch == ']') depth--
-            else if (depth == 0 && input.startsWith(delimiter, i)) {
-                result.add(input.substring(lastIdx, i).trim())
-                i += delimiter.length
-                lastIdx = i
-                continue
+            else if (depth == 0) {
+                var matched = false
+                if (isWord) {
+                    if (input.regionMatches(i, delimiter, 0, delimiter.length, ignoreCase = true)) {
+                        val beforeOk = i == 0 || !input[i - 1].isLetterOrDigit()
+                        val afterIdx = i + delimiter.length
+                        val afterOk = afterIdx >= input.length || !input[afterIdx].isLetterOrDigit()
+                        if (beforeOk && afterOk) {
+                            matched = true
+                        }
+                    }
+                } else {
+                    if (input.startsWith(delimiter, i)) {
+                        matched = true
+                    }
+                }
+
+                if (matched) {
+                    result.add(input.substring(lastIdx, i).trim())
+                    i += delimiter.length
+                    lastIdx = i
+                    continue
+                }
             }
             i++
         }
