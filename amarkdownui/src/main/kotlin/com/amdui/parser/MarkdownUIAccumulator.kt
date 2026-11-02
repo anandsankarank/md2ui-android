@@ -32,12 +32,22 @@ class MarkdownUIAccumulator : MarkdownSAXParserListener {
 
         data class ConditionalNode(
             val tag: MarkdownTag.Conditional,
+            val isSwitch: Boolean = tag.condition.trim().lowercase().startsWith("switch "),
             var inElse: Boolean = false,
             val trueChildren: MutableList<MarkdownBlockType> = mutableListOf(),
-            val elseChildren: MutableList<MarkdownBlockType> = mutableListOf()
+            val elseChildren: MutableList<MarkdownBlockType> = mutableListOf(),
+            val branches: MutableList<MarkdownBlockType.CaseBranch> = mutableListOf(),
+            var currentBranchChildren: MutableList<MarkdownBlockType>? = null,
+            val defaultChildren: MutableList<MarkdownBlockType> = mutableListOf(),
+            var inDefault: Boolean = false
         ) : AccumulatorNode() {
             override val children: MutableList<MarkdownBlockType>
-                get() = if (inElse) elseChildren else trueChildren
+                get() = when {
+                    isSwitch && inDefault -> defaultChildren
+                    isSwitch && currentBranchChildren != null -> currentBranchChildren!!
+                    inElse -> elseChildren
+                    else -> trueChildren
+                }
         }
 
         data class LoopNode(
@@ -86,6 +96,31 @@ class MarkdownUIAccumulator : MarkdownSAXParserListener {
                     current.inElse = true
                 }
             }
+            is MarkdownTag.ConditionalCase -> {
+                val current = blockStack.peek()
+                if (current is AccumulatorNode.ConditionalNode) {
+                    current.inDefault = false
+                    val branchChildren = mutableListOf<MarkdownBlockType>()
+                    current.currentBranchChildren = branchChildren
+                    current.branches.add(
+                        MarkdownBlockType.CaseBranch(
+                            caseValue = tag.value,
+                            transitionDelay = tag.transitionDelay,
+                            transitionTarget = tag.transitionTarget,
+                            announcement = tag.announcement,
+                            children = branchChildren
+                        )
+                    )
+                }
+            }
+            MarkdownTag.ConditionalDefault -> {
+                val current = blockStack.peek()
+                if (current is AccumulatorNode.ConditionalNode) {
+                    current.inDefault = true
+                    current.currentBranchChildren = null
+                }
+            }
+            is MarkdownTag.Media -> appendBlock(MarkdownBlockType.MediaBlock(tag.media))
             is MarkdownTag.Loop -> blockStack.push(AccumulatorNode.LoopNode(tag))
             is MarkdownTag.ListTag -> blockStack.push(AccumulatorNode.ListNode(tag))
             is MarkdownTag.ListItem -> blockStack.push(AccumulatorNode.ListItemNode(tag))
@@ -165,12 +200,22 @@ class MarkdownUIAccumulator : MarkdownSAXParserListener {
             is AccumulatorNode.ConditionalNode -> {
                 if (tag is MarkdownTag.Conditional) {
                     blockStack.pop()
-                    val block = MarkdownBlockType.ConditionalBlock(
-                        condition = top.tag.condition,
-                        trueChildren = top.trueChildren,
-                        elseChildren = top.elseChildren
-                    )
-                    appendBlock(block)
+                    if (top.isSwitch) {
+                        val varName = top.tag.condition.trim().substring(7).trim()
+                        val block = MarkdownBlockType.SwitchBlock(
+                            variable = varName,
+                            branches = top.branches,
+                            defaultChildren = top.defaultChildren
+                        )
+                        appendBlock(block)
+                    } else {
+                        val block = MarkdownBlockType.ConditionalBlock(
+                            condition = top.tag.condition,
+                            trueChildren = top.trueChildren,
+                            elseChildren = top.elseChildren
+                        )
+                        appendBlock(block)
+                    }
                 }
             }
             is AccumulatorNode.LoopNode -> {

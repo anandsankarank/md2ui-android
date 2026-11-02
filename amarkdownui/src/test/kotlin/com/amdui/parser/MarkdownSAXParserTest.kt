@@ -559,6 +559,151 @@ class MarkdownSAXParserTest {
         val q1Expr = MarkdownRuleExprParser.parse("questionIndex == 1")
         assertTrue(q1Expr.evaluate(variables))
     }
+
+    @Test
+    fun testSwitchBlockParsing() {
+        val md = """
+            ||| switch agentState
+            case idle:
+            #### Need Live Assistance?
+            Our customer support team is available 24/7.
+            !!! connectAgentBtn
+            trigger: set:agentState=connecting
+            style: primary
+            ---
+            Connect with Live Agent →
+            !!!
+
+            case connecting:
+            after: 2s -> waiting
+            #### Connecting to Support Network…
+
+            case waiting:
+            after: 3s -> connected
+            #### Agent Dispatch Connected ✓
+
+            case connected:
+            #### Live Session with Support
+
+            default:
+            Session ended.
+            |||
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val switchBlock = blocks.filterIsInstance<MarkdownBlockType.SwitchBlock>().firstOrNull()
+        assertNotNull(switchBlock)
+        assertEquals("agentState", switchBlock?.variable)
+        assertEquals(4, switchBlock?.branches?.size)
+
+        val idleBranch = switchBlock?.branches?.get(0)
+        assertEquals("idle", idleBranch?.caseValue)
+        assertTrue(idleBranch?.children?.any { it is MarkdownBlockType.Header } == true)
+        assertTrue(idleBranch?.children?.any { it is MarkdownBlockType.ActionBlock } == true)
+
+        val connectingBranch = switchBlock?.branches?.get(1)
+        assertEquals("connecting", connectingBranch?.caseValue)
+        assertEquals(2.0, connectingBranch?.transitionDelay)
+        assertEquals("waiting", connectingBranch?.transitionTarget)
+
+        val waitingBranch = switchBlock?.branches?.get(2)
+        assertEquals("waiting", waitingBranch?.caseValue)
+        assertEquals(3.0, waitingBranch?.transitionDelay)
+        assertEquals("connected", waitingBranch?.transitionTarget)
+
+        val connectedBranch = switchBlock?.branches?.get(3)
+        assertEquals("connected", connectedBranch?.caseValue)
+
+        assertEquals(1, switchBlock?.defaultChildren?.size)
+        val defaultP = switchBlock?.defaultChildren?.first() as? MarkdownBlockType.Paragraph
+        assertEquals("Session ended.", defaultP?.text)
+    }
+
+    @Test
+    fun testRichMediaParsing() {
+        val md = """
+            ![video: "SwiftUI Spatial Audio & Video Showcase"](https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-576p.mp4){poster:"https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-HD.jpg" ratio:16/9 controls}
+
+            ![audio: "Synthwave Horizon (Ambient Mix)"](https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3){artist:"MarkdownUI Audio Lab" poster:"https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80"}
+
+            ![embed: "WWDC Developer Keynote Highlights"](https://www.youtube.com/watch?v=dQw4w9WgXcQ){ratio:16/9}
+
+            ::: video https://example.com/demo.mp4
+            title: Test Video
+            poster: https://example.com/poster.jpg
+            :::
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val mediaBlocks = blocks.filterIsInstance<MarkdownBlockType.MediaBlock>()
+        assertEquals(4, mediaBlocks.size)
+
+        val video = mediaBlocks[0].media
+        assertEquals(com.amdui.entity.MarkdownMediaKind.Video, video.kind)
+        assertEquals("SwiftUI Spatial Audio & Video Showcase", video.title)
+        assertEquals("https://cdn.plyr.io/static/demo/View_From_A_Blue_Moon_Trailer-HD.jpg", video.posterUrl)
+        assertEquals(16.0 / 9.0, video.aspectRatio!!, 0.001)
+        assertTrue(video.controls)
+
+        val audio = mediaBlocks[1].media
+        assertEquals(com.amdui.entity.MarkdownMediaKind.Audio, audio.kind)
+        assertEquals("Synthwave Horizon (Ambient Mix)", audio.title)
+        assertEquals("MarkdownUI Audio Lab", audio.artist)
+
+        val embed = mediaBlocks[2].media
+        assertEquals(com.amdui.entity.MarkdownMediaKind.Embed, embed.kind)
+        assertEquals("WWDC Developer Keynote Highlights", embed.title)
+        assertEquals("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?playsinline=1&enablejsapi=1", embed.resolvedEmbedUrl)
+
+        val videoFence = mediaBlocks[3].media
+        assertEquals(com.amdui.entity.MarkdownMediaKind.Video, videoFence.kind)
+        assertEquals("Test Video", videoFence.title)
+        assertEquals("https://example.com/demo.mp4", videoFence.url)
+        assertEquals("https://example.com/poster.jpg", videoFence.posterUrl)
+    }
+
+    @Test
+    fun testShowcaseParsing() {
+        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/Showcase.mdui")
+        val md = file.readText()
+
+        val (_, blocks) = parseToBlocks(md)
+        assertTrue(blocks.isNotEmpty())
+
+        // Check Flow layout container is parsed
+        val neutralCards = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>()
+        val flowContainer = neutralCards.flatMap { it.children }
+            .filterIsInstance<MarkdownBlockType.GroupBlock>()
+            .firstOrNull { it.layout == MarkdownGroup.Layout.Flow }
+        assertNotNull(flowContainer)
+        assertTrue(flowContainer!!.children.size >= 8)
+
+        // Check Multi-state Switch blocks are parsed
+        val switchBlocks = blocks.flatMap { block ->
+            if (block is MarkdownBlockType.GroupBlock) {
+                block.children.filterIsInstance<MarkdownBlockType.SwitchBlock>()
+            } else if (block is MarkdownBlockType.SwitchBlock) {
+                listOf(block)
+            } else emptyList()
+        }
+        assertTrue(switchBlocks.any { it.variable == "agentState" })
+        val agentSwitch = switchBlocks.first { it.variable == "agentState" }
+        assertEquals(4, agentSwitch.branches.size)
+
+        // Check Rich Media blocks are parsed
+        val mediaBlocks = blocks.flatMap { block ->
+            if (block is MarkdownBlockType.GroupBlock) {
+                block.children.filterIsInstance<MarkdownBlockType.MediaBlock>()
+            } else if (block is MarkdownBlockType.MediaBlock) {
+                listOf(block)
+            } else emptyList()
+        }
+        assertEquals(3, mediaBlocks.size)
+        assertTrue(mediaBlocks.any { it.media.kind == com.amdui.entity.MarkdownMediaKind.Video })
+        assertTrue(mediaBlocks.any { it.media.kind == com.amdui.entity.MarkdownMediaKind.Audio })
+        assertTrue(mediaBlocks.any { it.media.kind == com.amdui.entity.MarkdownMediaKind.Embed })
+    }
 }
+
 
 

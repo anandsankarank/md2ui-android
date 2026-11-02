@@ -36,6 +36,15 @@ sealed class MarkdownTag {
 
     data class Conditional(val condition: String) : MarkdownTag()
     object ConditionalElse : MarkdownTag()
+    data class ConditionalCase(
+        val value: String,
+        val transitionDelay: Double? = null,
+        val transitionTarget: String? = null,
+        val announcement: String? = null
+    ) : MarkdownTag()
+    object ConditionalDefault : MarkdownTag()
+
+    data class Media(val media: MarkdownMedia) : MarkdownTag()
 
     data class CodeBlock(val language: String?, val code: String) : MarkdownTag()
 

@@ -30,14 +30,38 @@ class ImageHandler : MarkdownLineHandler {
         val alt = trimmed.substring(2, bracketClose)
         val url = trimmed.substring(afterBracket + 1, parenClose).trim()
 
-        var attrWidth: Double? = null
-        var attrHeight: Double? = null
-        var attrShape: String = "rounded"
-
         var attrIndex = parenClose + 1
         while (attrIndex < trimmed.length && trimmed[attrIndex] == ' ') {
             attrIndex++
         }
+
+        // Check for media kinds (video, audio, embed)
+        val mediaKind = com.amdui.entity.MarkdownMediaParser.detectKind(alt, url)
+        if (mediaKind != null) {
+            val attrMap = if (attrIndex < trimmed.length && trimmed[attrIndex] == '{' && trimmed.endsWith("}")) {
+                val inside = trimmed.substring(attrIndex + 1, trimmed.length - 1)
+                com.amdui.entity.MarkdownMediaParser.parseAttributes(inside)
+            } else {
+                emptyMap()
+            }
+            val title = com.amdui.entity.MarkdownMediaParser.extractTitle(alt)
+            val media = com.amdui.entity.MarkdownMediaParser.buildMedia(
+                kind = mediaKind,
+                url = url,
+                defaultTitle = title,
+                attributes = attrMap
+            )
+            context.closeImplicitBlocks()
+            val tag = MarkdownTag.Media(media)
+            context.startElement(tag)
+            context.endElement(tag)
+            return
+        }
+
+        var attrWidth: Double? = null
+        var attrHeight: Double? = null
+        var attrShape: String = "rounded"
+
         if (attrIndex < trimmed.length && trimmed[attrIndex] == '{' && trimmed.endsWith("}")) {
             val attrContent = trimmed.substring(attrIndex + 1, trimmed.length - 1).trim()
             for (part in attrContent.split(Regex("""\s+"""))) {

@@ -35,6 +35,7 @@ class MarkdownHandlerRegistry {
                 register(com.amdui.parser.handlers.LoopHandler())
                 register(com.amdui.parser.handlers.DataVariableHandler())
                 register(com.amdui.parser.handlers.RuleDefinitionHandler())
+                register(com.amdui.parser.handlers.MediaHandler())
                 register(com.amdui.parser.handlers.GroupHandler())
                 register(com.amdui.parser.handlers.MarkdownInputHandler())
                 register(com.amdui.parser.handlers.AccordionHandler())

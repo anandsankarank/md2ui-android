@@ -25,6 +25,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,11 +98,28 @@ fun MarkdownBlockView(
         }
 
         is MarkdownBlockType.Paragraph -> {
+            val inFlow = com.amdui.adaptive.LocalInFlowLayout.current
             MarkdownTextView(
                 text = block.text,
                 variables = variables,
                 style = MaterialTheme.typography.bodyLarge,
-                modifier = modifier.fillMaxWidth()
+                modifier = if (inFlow) modifier else modifier.fillMaxWidth()
+            )
+        }
+
+        is MarkdownBlockType.SwitchBlock -> {
+            RenderSwitchBlock(
+                block = block,
+                modifier = modifier,
+                state = state,
+                onAction = onAction
+            )
+        }
+
+        is MarkdownBlockType.MediaBlock -> {
+            MarkdownMediaView(
+                media = block.media,
+                modifier = modifier
             )
         }
 
@@ -515,10 +533,17 @@ private fun renderGroupBlock(
             )
         }
 
-        Box(
-            modifier = Modifier
+        val inFlow = com.amdui.adaptive.LocalInFlowLayout.current
+        val innerBoxModifier = if (inFlow) {
+            Modifier.padding(horizontal = paddingHorizontal, vertical = paddingVertical)
+        } else {
+            Modifier
                 .fillMaxWidth()
                 .padding(horizontal = paddingHorizontal, vertical = paddingVertical)
+        }
+
+        Box(
+            modifier = innerBoxModifier
         ) {
             CompositionLocalProvider(
                 LocalMarkdownTheme provides effectiveTheme,
@@ -630,6 +655,58 @@ private fun RenderGroupChildren(
             }
         } else {
             MarkdownBlockView(child, state = state, onAction = onAction)
+        }
+    }
+}
+
+@Composable
+private fun RenderSwitchBlock(
+    block: MarkdownBlockType.SwitchBlock,
+    modifier: Modifier = Modifier,
+    state: MutableState<Map<String, MarkdownVariable>>? = null,
+    onAction: ((MarkdownAction) -> Unit)? = null
+) {
+    val theme = LocalMarkdownTheme.current
+    val variables = state?.value ?: emptyMap()
+    val rawCurrent = variables[block.variable]
+    val currentVal = rawCurrent?.asString()
+
+    val activeBranch = if (currentVal != null) {
+        block.branches.firstOrNull {
+            it.caseValue.trim().equals(currentVal.trim(), ignoreCase = true)
+        }
+    } else {
+        block.branches.firstOrNull()
+    }
+
+    val activeCaseIdentifier = activeBranch?.caseValue ?: (currentVal ?: "default")
+    val activeChildren = activeBranch?.children ?: block.defaultChildren
+
+    // Handle timed automated state transitions: `after: <delay>s -> <target>`
+    val delaySec = activeBranch?.transitionDelay
+    val targetVal = activeBranch?.transitionTarget
+    if (delaySec != null && targetVal != null) {
+        LaunchedEffect(activeCaseIdentifier, delaySec, targetVal) {
+            val delayMs = (delaySec * 1000).toLong()
+            kotlinx.coroutines.delay(delayMs)
+            state?.let { s ->
+                val updated = s.value.toMutableMap()
+                updated[block.variable] = MarkdownVariable.StringVal(targetVal)
+                s.value = updated
+            }
+        }
+    }
+
+    if (activeChildren.size == 1) {
+        MarkdownBlockView(activeChildren[0], modifier = modifier, state = state, onAction = onAction)
+    } else if (activeChildren.isNotEmpty()) {
+        Column(modifier = modifier) {
+            activeChildren.forEachIndexed { idx, child ->
+                MarkdownBlockView(child, state = state, onAction = onAction)
+                if (idx < activeChildren.size - 1) {
+                    Spacer(modifier = Modifier.height(theme.dimensions.contentSpacing))
+                }
+            }
         }
     }
 }

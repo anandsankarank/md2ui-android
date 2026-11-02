@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +37,16 @@ fun MarkdownTableView(
 ) {
     val theme = LocalMarkdownTheme.current
     val scrollState = rememberScrollState()
+
+    val numCols = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
+    val colWidths = remember(headers, rows) {
+        (0 until numCols).map { col ->
+            val hLen = headers.getOrNull(col)?.length ?: 0
+            val maxRowLen = rows.maxOfOrNull { it.getOrNull(col)?.length ?: 0 } ?: 0
+            val charLen = maxOf(hLen, maxRowLen)
+            maxOf(110.dp, (charLen * 8.5).dp)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -61,8 +73,10 @@ fun MarkdownTableView(
 
                     MarkdownTextView(
                         text = headerText,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = textAlign,
                         modifier = Modifier
-                            .widthIn(min = 100.dp)
+                            .width(colWidths.getOrElse(i) { 110.dp })
                             .padding(horizontal = 8.dp)
                     )
                 }
@@ -86,8 +100,9 @@ fun MarkdownTableView(
 
                         MarkdownTextView(
                             text = cellText,
+                            textAlign = textAlign,
                             modifier = Modifier
-                                .widthIn(min = 100.dp)
+                                .width(colWidths.getOrElse(colIndex) { 110.dp })
                                 .padding(horizontal = 8.dp)
                         )
                     }

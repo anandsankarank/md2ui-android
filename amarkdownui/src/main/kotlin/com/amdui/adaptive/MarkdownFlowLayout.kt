@@ -1,6 +1,8 @@
 package com.amdui.adaptive
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
@@ -9,6 +11,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
+
+/**
+ * Composition local signaling whether children are being rendered within a flow layout.
+ */
+val LocalInFlowLayout = compositionLocalOf { false }
 
 /**
  * Flow layout wrapping items across lines when exceeding available width (ADR 005).
@@ -23,10 +30,11 @@ fun MarkdownFlowLayout(
 ) {
     val density = LocalDensity.current
 
-    Layout(
-        content = content,
-        modifier = modifier
-    ) { measurables, constraints ->
+    CompositionLocalProvider(LocalInFlowLayout provides true) {
+        Layout(
+            content = content,
+            modifier = modifier
+        ) { measurables, constraints ->
         if (measurables.isEmpty()) {
             return@Layout layout(0, 0) {}
         }
@@ -86,4 +94,5 @@ fun MarkdownFlowLayout(
             }
         }
     }
+}
 }

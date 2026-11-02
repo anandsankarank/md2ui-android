@@ -25,7 +25,6 @@ class FootnoteDefinitionHandler : MarkdownLineHandler {
         val text = trimmed.substring(bracketClose + 2).trim()
 
         context.closeImplicitBlocks()
-        // Register footnote text in context if needed or emit as a small note
-        context.characters("[$id]: $text")
+        context.characters("[^$id] $text")
     }
 }

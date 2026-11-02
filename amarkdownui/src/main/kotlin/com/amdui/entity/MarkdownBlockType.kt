@@ -43,6 +43,24 @@ sealed class MarkdownBlockType {
         val elseChildren: List<MarkdownBlockType> = emptyList()
     ) : MarkdownBlockType()
 
+    data class SwitchBlock(
+        val variable: String,
+        val branches: List<CaseBranch>,
+        val defaultChildren: List<MarkdownBlockType> = emptyList()
+    ) : MarkdownBlockType()
+
+    data class CaseBranch(
+        val caseValue: String,
+        val transitionDelay: Double? = null,
+        val transitionTarget: String? = null,
+        val announcement: String? = null,
+        val children: List<MarkdownBlockType> = emptyList()
+    )
+
+    data class MediaBlock(
+        val media: MarkdownMedia
+    ) : MarkdownBlockType()
+
     data class CodeBlock(
         val language: String?,
         val code: String

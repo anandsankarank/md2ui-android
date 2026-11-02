@@ -31,6 +31,7 @@ fun MarkdownTextView(
     color: Color = Color.Unspecified,
     fontSize: TextUnit = TextUnit.Unspecified,
     fontWeight: FontWeight? = null,
+    textAlign: androidx.compose.ui.text.style.TextAlign? = null,
     style: TextStyle = LocalTextStyle.current
 ) {
     val theme = LocalMarkdownTheme.current
@@ -43,6 +44,7 @@ fun MarkdownTextView(
         color = if (color != Color.Unspecified) color else theme.colors.onSurface,
         fontSize = fontSize,
         fontWeight = fontWeight,
+        textAlign = textAlign,
         style = style
     )
 }
@@ -252,6 +254,29 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
                     length
                 )
                 cursor = foundClose + openCount
+                continue
+            }
+        }
+
+        // 1.5. Footnotes: [^id]
+        if (remainder.startsWith("[^")) {
+            val closeBracket = text.indexOf(']', cursor + 2)
+            if (closeBracket != -1) {
+                val fnId = text.substring(cursor + 2, closeBracket)
+                val start = length
+                append("[$fnId]")
+                addStyle(
+                    SpanStyle(
+                        baselineShift = BaselineShift.Superscript,
+                        fontSize = 11.sp,
+                        color = linkColor,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    start,
+                    length
+                )
+                addStringAnnotation(tag = "FOOTNOTE", annotation = fnId, start = start, end = length)
+                cursor = closeBracket + 1
                 continue
             }
         }
