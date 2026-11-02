@@ -25,6 +25,7 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
     private var isRequired = false
     private var requiredMessage: String? = null
     private var ruleExpression: String? = null
+    private val pendingRuleStrings = mutableListOf<String>()
     private var helperNotes: String? = null
     private var notesPanelId: String? = null
     private var options = mutableListOf<MarkdownInput.Option>()
@@ -46,6 +47,7 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
         isRequired = false
         requiredMessage = null
         ruleExpression = null
+        pendingRuleStrings.clear()
         helperNotes = null
         notesPanelId = null
         options.clear()
@@ -198,7 +200,7 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
                 val colonIdx = token.indexOf(':')
                 val prefix = token.substring(0, colonIdx)
                 val suffix = token.substring(colonIdx + 1)
-                val cleanVal = suffix.trim().trim('"', '\'')
+                val cleanVal = cleanQuotedString(suffix)
                 val k = prefix.lowercase()
                 when (k) {
                     "id" -> inputId = cleanVal
@@ -213,7 +215,10 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
                             requiredMessage = cleanVal
                         }
                     }
-                    "rule" -> ruleExpression = cleanVal
+                    "rule" -> {
+                        ruleExpression = cleanVal
+                        pendingRuleStrings.add(cleanVal)
+                    }
                     "group" -> attributes["group"] = cleanVal
                     "default" -> defaultValue = MarkdownVariable.from(cleanVal)
                     "options" -> {
@@ -225,7 +230,7 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
                 }
             } else if (token.contains('=')) {
                 val k = token.substringBefore('=').lowercase()
-                val cleanVal = token.substringAfter('=').trim().trim('"', '\'')
+                val cleanVal = cleanQuotedString(token.substringAfter('='))
                 when (k) {
                     "id" -> inputId = cleanVal
                     "typeof", "input" -> explicitType = cleanVal
@@ -291,7 +296,11 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             }
             lower == "required" -> isRequired = true
             lower == "secure" || lower == "password" -> isSecure = true
-            lower.startsWith("rule:") -> ruleExpression = trimmed.substringAfter(':').trim()
+            lower.startsWith("rule:") -> {
+                val r = trimmed.substringAfter(':').trim()
+                ruleExpression = r
+                pendingRuleStrings.add(r)
+            }
             lower.startsWith("notes:") -> {
                 val n = trimmed.substringAfter(':').trim()
                 if (n.startsWith(">>>")) notesPanelId = n.substring(3).trim() else helperNotes = n
@@ -317,6 +326,32 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
         }
     }
 
+    private fun parseRule(raw: String, contextField: String): com.amdui.entity.MarkdownInputValidationRule? {
+        val trimmed = cleanQuotedString(raw)
+        val parts = trimmed.split("->")
+        if (parts.size >= 2) {
+            val exprStr = parts[0].trim()
+            val msgRaw = parts.subList(1, parts.size).joinToString("->").trim()
+            val msg = cleanQuotedString(msgRaw)
+            val expr = com.amdui.parser.MarkdownRuleExprParser.parse(exprStr)
+            return com.amdui.entity.MarkdownInputValidationRule(failsIf = expr, errorMessage = msg)
+        } else {
+            val expr = com.amdui.parser.MarkdownRuleExprParser.parse(trimmed)
+            return com.amdui.entity.MarkdownInputValidationRule(failsIf = expr, errorMessage = "Invalid input")
+        }
+    }
+
+    private fun cleanQuotedString(s: String): String {
+        var t = s.trim()
+        if (((t.startsWith("\"") && t.endsWith("\"")) || (t.startsWith("'") && t.endsWith("'"))) && t.length >= 2) {
+            t = t.substring(1, t.length - 1)
+        } else {
+            if (t.startsWith("\"") || t.startsWith("'")) t = t.substring(1)
+            if (t.endsWith("\"") || t.endsWith("'")) t = t.substring(0, t.length - 1)
+        }
+        return t.trim()
+    }
+
     private fun emitInput(context: MarkdownParserContext) {
         val effectiveLabel = label ?: if (bodyLines.isNotEmpty()) {
             if (bodyLines.size == 1) {
@@ -330,8 +365,28 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             bodyLines.joinToString("\n").trim()
         } else null
 
+        val resolvedId = inputId.ifEmpty { "input_${context.currentLineNumber}" }
+        val targetField = attributes["group"] ?: resolvedId
+
+        val allRules = mutableListOf<com.amdui.entity.MarkdownInputValidationRule>()
+        if (isRequired) {
+            val defaultMsg = requiredMessage ?: "${label ?: targetField} is required"
+            allRules.add(
+                com.amdui.entity.MarkdownInputValidationRule(
+                    failsIf = com.amdui.entity.MarkdownRuleExpr.Not(com.amdui.entity.MarkdownRuleExpr.Truthy(targetField)),
+                    errorMessage = defaultMsg
+                )
+            )
+        }
+        for (ruleStr in pendingRuleStrings) {
+            val parsed = parseRule(ruleStr, targetField)
+            if (parsed != null) {
+                allRules.add(parsed)
+            }
+        }
+
         val input = MarkdownInput(
-            id = inputId.ifEmpty { "input_${context.currentLineNumber}" },
+            id = resolvedId,
             type = inputType,
             label = effectiveLabel,
             placeholder = placeholder,
@@ -340,6 +395,7 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             isRequired = isRequired,
             requiredMessage = requiredMessage,
             ruleExpression = ruleExpression,
+            validationRules = allRules,
             options = options,
             min = min,
             max = max,
@@ -354,3 +410,4 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
         context.endElement(tag)
     }
 }
+

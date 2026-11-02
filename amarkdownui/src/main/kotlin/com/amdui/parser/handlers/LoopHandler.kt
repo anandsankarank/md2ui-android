@@ -24,7 +24,9 @@ class LoopHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFina
 
     private val loopBuiltins: Set<String> = setOf(
         "\$loop.index", "\$loop.index1", "\$loop.count",
-        "\$loop.isFirst", "\$loop.isLast", "\$loop.isEven", "\$loop.isOdd"
+        "\$loop.isFirst", "\$loop.isLast", "\$loop.isEven", "\$loop.isOdd",
+        "loop.index", "loop.index1", "loop.count",
+        "loop.isFirst", "loop.isLast", "loop.isEven", "loop.isOdd"
     )
 
     private sealed class TemplateNode {
@@ -160,6 +162,14 @@ class LoopHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFina
         state["\$loop.isLast"]  = MarkdownVariable.BoolVal(isLast)
         state["\$loop.isEven"]  = MarkdownVariable.BoolVal(index % 2 == 0)
         state["\$loop.isOdd"]   = MarkdownVariable.BoolVal(index % 2 != 0)
+
+        state["loop.index"]   = state["\$loop.index"]!!
+        state["loop.index1"]  = state["\$loop.index1"]!!
+        state["loop.count"]   = state["\$loop.count"]!!
+        state["loop.isFirst"] = state["\$loop.isFirst"]!!
+        state["loop.isLast"]  = state["\$loop.isLast"]!!
+        state["loop.isEven"]  = state["\$loop.isEven"]!!
+        state["loop.isOdd"]   = state["\$loop.isOdd"]!!
 
         return state
     }

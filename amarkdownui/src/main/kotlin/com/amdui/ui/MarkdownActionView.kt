@@ -57,21 +57,43 @@ fun MarkdownActionView(
         modifier.heightIn(min = 40.dp)
     }
 
+    val inputErrors = LocalInputErrors.current
+    val documentInputs = LocalDocumentInputs.current
+
     val handleClick: () -> Unit = {
+        var shouldProceed = true
         // Handle built-in variable mutations
         state?.let { stateHolder ->
             val current = stateHolder.value.toMutableMap()
 
-            fun executeTrigger(trigger: MarkdownAction.Trigger) {
+            fun executeTrigger(trigger: MarkdownAction.Trigger): Boolean {
                 when (trigger) {
                     is MarkdownAction.Trigger.Composite -> {
-                        for (sub in trigger.triggers) executeTrigger(sub)
+                        for (sub in trigger.triggers) {
+                            if (!executeTrigger(sub)) return false
+                        }
+                        return true
+                    }
+                    is MarkdownAction.Trigger.Submit -> {
+                        val errors = com.amdui.parser.MarkdownFormValidator.validate(
+                            variables = trigger.arguments,
+                            values = current,
+                            allInputs = documentInputs
+                        )
+                        if (errors.isNotEmpty()) {
+                            inputErrors.value = errors
+                            return false
+                        }
+                        inputErrors.value = emptyMap()
+                        return true
                     }
                     is MarkdownAction.Trigger.InsertItem -> {
                         com.amdui.parser.MarkdownArrayActionEngine.insertItem(trigger.arrayKey, trigger.payload, current)
+                        return true
                     }
                     is MarkdownAction.Trigger.RemoveItem -> {
                         com.amdui.parser.MarkdownArrayActionEngine.removeItem(trigger.arrayKey, trigger.match, current)
+                        return true
                     }
                     is MarkdownAction.Trigger.Set -> {
                         val rawVal = trigger.value.trim()
@@ -99,6 +121,7 @@ fun MarkdownActionView(
                                 current[trigger.key] = MarkdownVariable.from(rawVal)
                             }
                         }
+                        return true
                     }
                     is MarkdownAction.Trigger.Toggle -> {
                         if (trigger.key.contains('[') && trigger.key.contains(']')) {
@@ -108,20 +131,29 @@ fun MarkdownActionView(
                             val nextVal = if (existing is MarkdownVariable.BoolVal) !existing.value else true
                             current[trigger.key] = MarkdownVariable.BoolVal(nextVal)
                         }
+                        return true
                     }
                     is MarkdownAction.Trigger.Clear -> {
                         current.remove(trigger.key)
+                        return true
                     }
-                    else -> {}
+                    else -> return true
                 }
             }
 
-            action.trigger?.let { executeTrigger(it) }
-            stateHolder.value = current
+            val success = action.trigger?.let { executeTrigger(it) } ?: true
+            if (success) {
+                stateHolder.value = current
+            } else {
+                shouldProceed = false
+            }
         }
 
-        onAction?.invoke(action)
+        if (shouldProceed) {
+            onAction?.invoke(action)
+        }
     }
+
 
     val labelText = action.label.trim().removeSurrounding("**").trim()
 

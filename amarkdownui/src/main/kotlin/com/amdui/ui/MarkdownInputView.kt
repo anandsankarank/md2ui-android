@@ -20,6 +20,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -56,6 +57,11 @@ fun MarkdownInputView(
 ) {
     val theme = LocalMarkdownTheme.current
     val isDarkBg = LocalIsDarkBackground.current || theme.colors.onSurface.luminance() > 0.5f
+
+    val inputErrors = LocalInputErrors.current
+    val errorKey = input.attributes["group"] ?: input.id
+    val errorMessage = inputErrors.value[errorKey] ?: inputErrors.value[input.id]
+    val isError = !errorMessage.isNullOrEmpty()
 
     val currentValue = state?.value?.get(input.id)
         ?: if (input.id.contains('[') && input.id.contains(']')) com.amdui.parser.MarkdownArrayActionEngine.resolvePath(input.id, state?.value ?: emptyMap()) else null
@@ -144,6 +150,9 @@ fun MarkdownInputView(
                 OutlinedTextField(
                     value = textValue,
                     onValueChange = { newText ->
+                        if (inputErrors.value.isNotEmpty()) {
+                            inputErrors.value = inputErrors.value - errorKey - input.id
+                        }
                         state?.let { holder ->
                             val map = holder.value.toMutableMap()
                             if (input.type == MarkdownInput.InputType.Number) {
@@ -160,6 +169,7 @@ fun MarkdownInputView(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
+                    isError = isError,
                     textStyle = LocalTextStyle.current.copy(
                         color = if (isDarkBg) Color.White else theme.colors.onSurface
                     ),
@@ -171,13 +181,24 @@ fun MarkdownInputView(
                             )
                         }
                     },
-                    supportingText = input.helperNotes?.takeIf { it.isNotEmpty() }?.let { notes ->
+                    supportingText = if (isError) {
                         {
-                            MarkdownTextView(
-                                text = notes,
-                                variables = state?.value ?: emptyMap(),
-                                color = if (isDarkBg) Color.White.copy(alpha = 0.75f) else theme.colors.onSurfaceSecondary
+                            Text(
+                                text = errorMessage!!,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
                             )
+                        }
+                    } else {
+                        input.helperNotes?.takeIf { it.isNotEmpty() }?.let { notes ->
+                            {
+                                MarkdownTextView(
+                                    text = notes,
+                                    variables = state?.value ?: emptyMap(),
+                                    color = if (isDarkBg) Color.White.copy(alpha = 0.75f) else theme.colors.onSurfaceSecondary
+                                )
+                            }
                         }
                     },
                     colors = textFieldColors,
@@ -192,6 +213,9 @@ fun MarkdownInputView(
                 OutlinedTextField(
                     value = textValue,
                     onValueChange = { newText ->
+                        if (inputErrors.value.isNotEmpty()) {
+                            inputErrors.value = inputErrors.value - errorKey - input.id
+                        }
                         state?.let { holder ->
                             val map = holder.value.toMutableMap()
                             map[input.id] = MarkdownVariable.StringVal(newText)
@@ -200,6 +224,7 @@ fun MarkdownInputView(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
+                    isError = isError,
                     textStyle = LocalTextStyle.current.copy(
                         color = if (isDarkBg) Color.White else theme.colors.onSurface
                     ),
@@ -211,13 +236,24 @@ fun MarkdownInputView(
                             )
                         }
                     },
-                    supportingText = input.helperNotes?.takeIf { it.isNotEmpty() }?.let { notes ->
+                    supportingText = if (isError) {
                         {
-                            MarkdownTextView(
-                                text = notes,
-                                variables = state?.value ?: emptyMap(),
-                                color = if (isDarkBg) Color.White.copy(alpha = 0.75f) else theme.colors.onSurfaceSecondary
+                            Text(
+                                text = errorMessage!!,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
                             )
+                        }
+                    } else {
+                        input.helperNotes?.takeIf { it.isNotEmpty() }?.let { notes ->
+                            {
+                                MarkdownTextView(
+                                    text = notes,
+                                    variables = state?.value ?: emptyMap(),
+                                    color = if (isDarkBg) Color.White.copy(alpha = 0.75f) else theme.colors.onSurfaceSecondary
+                                )
+                            }
                         }
                     },
                     colors = textFieldColors,
@@ -294,6 +330,9 @@ fun MarkdownInputView(
                     if (isCard) {
                         OutlinedCard(
                             onClick = {
+                                if (inputErrors.value.isNotEmpty()) {
+                                    inputErrors.value = inputErrors.value - groupName - input.id
+                                }
                                 state?.let { holder ->
                                     val map = holder.value.toMutableMap()
                                     map[groupName] = MarkdownVariable.StringVal(input.id)
@@ -310,8 +349,8 @@ fun MarkdownInputView(
                                 }
                             ),
                             border = BorderStroke(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) theme.colors.primary else (if (isDarkBg) Color.White.copy(alpha = 0.25f) else theme.colors.border)
+                                width = if (isSelected || isError) 2.dp else 1.dp,
+                                color = if (isError) MaterialTheme.colorScheme.error else (if (isSelected) theme.colors.primary else (if (isDarkBg) Color.White.copy(alpha = 0.25f) else theme.colors.border))
                             )
                         ) {
                             Row(
@@ -324,8 +363,8 @@ fun MarkdownInputView(
                                     selected = isSelected,
                                     onClick = null,
                                     colors = RadioButtonDefaults.colors(
-                                        selectedColor = theme.colors.primary,
-                                        unselectedColor = if (isDarkBg) Color.White.copy(alpha = 0.7f) else theme.colors.onSurfaceSecondary
+                                        selectedColor = if (isError) MaterialTheme.colorScheme.error else theme.colors.primary,
+                                        unselectedColor = if (isError) MaterialTheme.colorScheme.error else (if (isDarkBg) Color.White.copy(alpha = 0.7f) else theme.colors.onSurfaceSecondary)
                                     )
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -340,6 +379,9 @@ fun MarkdownInputView(
                         FilterChip(
                             selected = isSelected,
                             onClick = {
+                                if (inputErrors.value.isNotEmpty()) {
+                                    inputErrors.value = inputErrors.value - groupName - input.id
+                                }
                                 state?.let { holder ->
                                     val map = holder.value.toMutableMap()
                                     map[groupName] = MarkdownVariable.StringVal(input.id)
@@ -356,8 +398,8 @@ fun MarkdownInputView(
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = isSelected,
-                                borderColor = if (isDarkBg) Color.White.copy(alpha = 0.3f) else theme.colors.border,
-                                selectedBorderColor = theme.colors.primary
+                                borderColor = if (isError) MaterialTheme.colorScheme.error else (if (isDarkBg) Color.White.copy(alpha = 0.3f) else theme.colors.border),
+                                selectedBorderColor = if (isError) MaterialTheme.colorScheme.error else theme.colors.primary
                             ),
                             label = {
                                 MarkdownTextView(
@@ -628,6 +670,15 @@ fun MarkdownInputView(
             MarkdownInput.InputType.TextArea,
             MarkdownInput.InputType.DatePicker
         )
+        if (isError && !usesSupportingText && (input.validationRules.isNotEmpty() || !input.attributes.containsKey("group"))) {
+            Text(
+                text = errorMessage!!,
+                color = MaterialTheme.colorScheme.error,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+            )
+        }
         if (!notes.isNullOrEmpty() && !isChipItem && !usesSupportingText) {
             MarkdownTextView(
                 text = notes,

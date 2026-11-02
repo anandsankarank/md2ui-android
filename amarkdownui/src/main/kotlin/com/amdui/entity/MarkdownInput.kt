@@ -1,6 +1,14 @@
 package com.amdui.entity
 
 /**
+ * Interactive form input validation rule.
+ */
+data class MarkdownInputValidationRule(
+    val failsIf: MarkdownRuleExpr,
+    val errorMessage: String
+)
+
+/**
  * Interactive form input model.
  */
 data class MarkdownInput(
@@ -13,6 +21,7 @@ data class MarkdownInput(
     val isRequired: Boolean = false,
     val requiredMessage: String? = null,
     val ruleExpression: String? = null,
+    val validationRules: List<MarkdownInputValidationRule> = emptyList(),
     val options: List<Option> = emptyList(),
     val min: Double? = null,
     val max: Double? = null,
@@ -22,6 +31,8 @@ data class MarkdownInput(
     val style: String? = null,
     val attributes: Map<String, String> = emptyMap()
 ) {
+    val inputId: String get() = attributes["group"] ?: id
+
     data class Option(
         val id: String,
         val label: String,

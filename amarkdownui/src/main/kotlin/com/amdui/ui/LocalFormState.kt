@@ -1,0 +1,20 @@
+package com.amdui.ui
+
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
+import com.amdui.entity.MarkdownInput
+
+/**
+ * CompositionLocal holding live validation error messages keyed by inputId / group.
+ */
+val LocalInputErrors = compositionLocalOf<MutableState<Map<String, String>>> {
+    mutableStateOf(emptyMap())
+}
+
+/**
+ * CompositionLocal holding all parsed inputs in the active document for form scoping.
+ */
+val LocalDocumentInputs = compositionLocalOf<List<MarkdownInput>> {
+    emptyList()
+}

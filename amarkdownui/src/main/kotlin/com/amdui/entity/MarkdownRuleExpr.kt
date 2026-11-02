@@ -205,12 +205,19 @@ sealed class MarkdownRuleExpr {
     }
 
     private fun resolveField(field: String, state: Map<String, MarkdownVariable>): MarkdownVariable? {
-        val clean = field.trim().removePrefix("@").removePrefix("$")
+        val trimmed = field.trim()
+        state[trimmed]?.let { return it }
+        val clean = trimmed.removePrefix("@").removePrefix("$")
         state[clean]?.let { return it }
+        state["$$clean"]?.let { return it }
+        state["@$clean"]?.let { return it }
         if (clean.contains('[') && clean.contains(']')) {
             return com.amdui.parser.MarkdownArrayActionEngine.resolvePath(clean, state)
         }
-        state.entries.firstOrNull { it.key.equals(clean, ignoreCase = true) }?.value?.let { return it }
+        state.entries.firstOrNull {
+            val k = it.key.removePrefix("@").removePrefix("$")
+            k.equals(clean, ignoreCase = true)
+        }?.value?.let { return it }
         if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(clean)) {
             val num = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(clean, state)
             if (num != null) return MarkdownVariable.NumberVal(num)

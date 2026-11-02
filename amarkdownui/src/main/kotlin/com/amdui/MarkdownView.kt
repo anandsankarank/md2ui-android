@@ -134,12 +134,20 @@ fun MarkdownView(
         }
     }
 
+    val inputErrors = remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val documentInputs = remember(parsedData.blocks) {
+        com.amdui.parser.MarkdownFormValidator.collectInputs(parsedData.blocks)
+    }
+
     val systemDark = isSystemInDarkTheme()
     val isDarkBackground = theme?.let { it.colors.onSurface.luminance() > 0.5f } ?: systemDark
 
     CompositionLocalProvider(
-        LocalIsDarkBackground provides isDarkBackground
+        LocalIsDarkBackground provides isDarkBackground,
+        com.amdui.ui.LocalInputErrors provides inputErrors,
+        com.amdui.ui.LocalDocumentInputs provides documentInputs
     ) {
+
         if (theme != null) {
             MarkdownThemeProvider(theme = theme, isDark = isDarkBackground) {
                 content()
