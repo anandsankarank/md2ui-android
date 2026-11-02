@@ -146,7 +146,10 @@ class ActionLinkHandler : MarkdownLineHandler {
                         destination.contains("remove:") || destination.contains("clear:") ||
                         attrMap.containsKey("style") || attrMap.containsKey("primary") ||
                         attrMap.containsKey("secondary") || attrMap.containsKey("ghost") ||
-                        attrMap.containsKey("destructive") || attrMap.containsKey("disabled")
+                        attrMap.containsKey("destructive") || attrMap.containsKey("disabled") ||
+                        attrMap.containsKey("chevron") || attrMap.containsKey("list") ||
+                        attrMap.containsKey("cell") || attrMap.containsKey("tableview") ||
+                        attrMap.containsKey("processing")
 
                 if (!isAction && destination.isEmpty() && attrMap.isEmpty()) return null
 
@@ -184,12 +187,19 @@ class ActionLinkHandler : MarkdownLineHandler {
             }
 
             val resolvedStyle = when {
+                token.attributes.containsKey("chevron") -> "chevron"
+                token.attributes.containsKey("list") -> "chevron"
+                token.attributes.containsKey("cell") -> "chevron"
+                token.attributes.containsKey("tableview") -> "chevron"
+                token.attributes.containsKey("tableviewcell") -> "chevron"
                 token.attributes.containsKey("ghost") -> "ghost"
                 token.attributes.containsKey("destructive") -> "destructive"
                 token.attributes.containsKey("secondary") -> "secondary"
                 token.attributes.containsKey("outline") -> "outline"
                 token.attributes.containsKey("plain") -> "plain"
                 token.attributes.containsKey("chip") -> "chip"
+                token.attributes.containsKey("processing") -> "processing"
+                token.attributes.containsKey("primary") -> "primary"
                 token.attributes.containsKey("style") -> token.attributes["style"]!!
                 else -> "primary"
             }

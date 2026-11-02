@@ -49,12 +49,12 @@ object MarkdownArithmeticEvaluator {
             if (hasArithmeticOperators(str)) {
                 return evaluateString(str, state)
             } else {
-                return null
+                return str
             }
         }
 
         if (!hasArithmeticOperators(trimmed)) {
-            return null
+            return trimmed
         }
 
         val tokens = tokenize(trimmed)
@@ -101,6 +101,7 @@ object MarkdownArithmeticEvaluator {
         object Multiply : Token()
         object Divide : Token()
         object Modulo : Token()
+        object Percent : Token()
         object OpenParen : Token()
         object CloseParen : Token()
         object QuestionMark : Token()
@@ -145,9 +146,14 @@ object MarkdownArithmeticEvaluator {
     }
 
     private fun valuesEqual(a: EvalValue, b: EvalValue): Boolean {
-        if (a is EvalValue.NumberVal && b is EvalValue.NumberVal) return a.value == b.value
+        if (a is EvalValue.NumberVal && b is EvalValue.NumberVal) return kotlin.math.abs(a.value - b.value) < 1e-9
         if (a is EvalValue.BoolVal && b is EvalValue.BoolVal) return a.value == b.value
-        return a.stringValue == b.stringValue
+        val s1 = a.stringValue.trim()
+        val s2 = b.stringValue.trim()
+        val d1 = s1.toDoubleOrNull()
+        val d2 = s2.toDoubleOrNull()
+        if (d1 != null && d2 != null) return kotlin.math.abs(d1 - d2) < 1e-9
+        return s1.equals(s2, ignoreCase = true)
     }
 
     private fun tokenize(input: String): List<Token> {
@@ -167,7 +173,27 @@ object MarkdownArithmeticEvaluator {
             if (ch == '-') { tokens.add(Token.Minus); i++; continue }
             if (ch == '*') { tokens.add(Token.Multiply); i++; continue }
             if (ch == '/') { tokens.add(Token.Divide); i++; continue }
-            if (ch == '%') { tokens.add(Token.Modulo); i++; continue }
+            if (ch == '%') {
+                var nextNonWs = i + 1
+                while (nextNonWs < chars.size && chars[nextNonWs].isWhitespace()) {
+                    nextNonWs++
+                }
+                val isAtEnd = (nextNonWs >= chars.size)
+                val isFollowedByOperator = !isAtEnd && (
+                    chars[nextNonWs] == '+' || chars[nextNonWs] == '-' ||
+                    chars[nextNonWs] == '*' || chars[nextNonWs] == '/' ||
+                    chars[nextNonWs] == ')' || chars[nextNonWs] == '|' ||
+                    chars[nextNonWs] == '%' || chars[nextNonWs] == ',' ||
+                    chars[nextNonWs] == '?' || chars[nextNonWs] == ':'
+                )
+                if (isAtEnd || isFollowedByOperator) {
+                    tokens.add(Token.Percent)
+                } else {
+                    tokens.add(Token.Modulo)
+                }
+                i++
+                continue
+            }
             if (ch == '(') { tokens.add(Token.OpenParen); i++; continue }
             if (ch == ')') { tokens.add(Token.CloseParen); i++; continue }
             if (ch == '?') { tokens.add(Token.QuestionMark); i++; continue }
@@ -201,13 +227,18 @@ object MarkdownArithmeticEvaluator {
             if (ch == '"' || ch == '\'') {
                 val quote = ch
                 i++
-                val start = i
+                val sb = java.lang.StringBuilder()
                 while (i < chars.size && chars[i] != quote) {
+                    if (chars[i] == '\\' && i + 1 < chars.size) {
+                        i++
+                        sb.append(chars[i])
+                    } else {
+                        sb.append(chars[i])
+                    }
                     i++
                 }
-                val str = String(chars, start, i - start)
                 if (i < chars.size && chars[i] == quote) i++
-                tokens.add(Token.StringVal(str))
+                tokens.add(Token.StringVal(sb.toString()))
                 continue
             }
 
@@ -412,6 +443,20 @@ object MarkdownArithmeticEvaluator {
         return parsePrimary(tokens, getPos, setPos, state)
     }
 
+    private fun applyPercent(
+        initial: EvalValue,
+        tokens: List<Token>,
+        getPos: () -> Int,
+        setPos: (Int) -> Unit
+    ): EvalValue {
+        var value = initial
+        while (getPos() < tokens.size && tokens[getPos()] is Token.Percent) {
+            value = EvalValue.NumberVal(value.doubleValue * 0.01)
+            setPos(getPos() + 1)
+        }
+        return value
+    }
+
     private fun parsePrimary(
         tokens: List<Token>,
         getPos: () -> Int,
@@ -420,14 +465,14 @@ object MarkdownArithmeticEvaluator {
     ): EvalValue? {
         if (getPos() >= tokens.size) return null
 
-        when (val token = tokens[getPos()]) {
+        val result: EvalValue? = when (val token = tokens[getPos()]) {
             is Token.Number -> {
                 setPos(getPos() + 1)
-                return EvalValue.NumberVal(token.value)
+                EvalValue.NumberVal(token.value)
             }
             is Token.StringVal -> {
                 setPos(getPos() + 1)
-                return EvalValue.StringVal(token.value)
+                EvalValue.StringVal(token.value)
             }
             is Token.OpenParen -> {
                 setPos(getPos() + 1)
@@ -435,14 +480,16 @@ object MarkdownArithmeticEvaluator {
                 if (getPos() < tokens.size && tokens[getPos()] is Token.CloseParen) {
                     setPos(getPos() + 1)
                 }
-                return inner
+                inner
             }
             is Token.Identifier -> {
                 val name = token.name
                 val lower = name.lowercase()
 
-                // round(x), floor(x), ceil(x), abs(x)
-                if ((lower == "round" || lower == "floor" || lower == "ceil" || lower == "abs") &&
+                // case(subject, match1: val1, ...) or switch(...)
+                if ((lower == "case" || lower == "switch") && getPos() + 1 < tokens.size && tokens[getPos() + 1] is Token.OpenParen) {
+                    parseCaseCall(tokens, getPos, setPos, state)
+                } else if ((lower == "round" || lower == "floor" || lower == "ceil" || lower == "abs") &&
                     getPos() + 1 < tokens.size && tokens[getPos() + 1] is Token.OpenParen) {
                     setPos(getPos() + 2) // consume name and (
                     val inner = parseExpression(tokens, getPos, setPos, state)
@@ -450,17 +497,14 @@ object MarkdownArithmeticEvaluator {
                         setPos(getPos() + 1)
                     }
                     val d = inner?.doubleValue ?: 0.0
-                    return when (lower) {
+                    when (lower) {
                         "round" -> EvalValue.NumberVal(round(d))
                         "floor" -> EvalValue.NumberVal(floor(d))
                         "ceil" -> EvalValue.NumberVal(ceil(d))
                         "abs" -> EvalValue.NumberVal(abs(d))
                         else -> EvalValue.NumberVal(d)
                     }
-                }
-
-                // target.count or target.length
-                if (lower.endsWith(".count") || lower.endsWith(".length")) {
+                } else if (lower.endsWith(".count") || lower.endsWith(".length")) {
                     val arrKey = if (lower.endsWith(".count")) name.dropLast(6) else name.dropLast(7)
                     val variable = state[arrKey] ?: state.entries.firstOrNull { it.key.equals(arrKey, ignoreCase = true) }?.value
                     setPos(getPos() + 1)
@@ -470,11 +514,8 @@ object MarkdownArithmeticEvaluator {
                         is MarkdownVariable.ObjectVal -> variable.properties.size.toDouble()
                         else -> 0.0
                     }
-                    return EvalValue.NumberVal(count)
-                }
-
-                // target.completedCount / target.completedcount
-                if (lower.endsWith(".completedcount")) {
+                    EvalValue.NumberVal(count)
+                } else if (lower.endsWith(".completedcount")) {
                     val arrKey = name.dropLast(15)
                     val variable = state[arrKey] ?: state.entries.firstOrNull { it.key.equals(arrKey, ignoreCase = true) }?.value
                     setPos(getPos() + 1)
@@ -486,13 +527,9 @@ object MarkdownArithmeticEvaluator {
                             }
                             false
                         }
-                        return EvalValue.NumberVal(c.toDouble())
-                    }
-                    return EvalValue.NumberVal(0.0)
-                }
-
-                // target.pendingCount / target.pendingcount
-                if (lower.endsWith(".pendingcount")) {
+                        EvalValue.NumberVal(c.toDouble())
+                    } else EvalValue.NumberVal(0.0)
+                } else if (lower.endsWith(".pendingcount")) {
                     val arrKey = name.dropLast(13)
                     val variable = state[arrKey] ?: state.entries.firstOrNull { it.key.equals(arrKey, ignoreCase = true) }?.value
                     setPos(getPos() + 1)
@@ -504,44 +541,114 @@ object MarkdownArithmeticEvaluator {
                             }
                             false
                         }
-                        return EvalValue.NumberVal(c.toDouble())
-                    }
-                    return EvalValue.NumberVal(0.0)
-                }
-
-                // Subscript path: tasks[id].isCompleted
-                if (name.contains("[") && name.contains("]")) {
+                        EvalValue.NumberVal(c.toDouble())
+                    } else EvalValue.NumberVal(0.0)
+                } else if (name.contains("[") && name.contains("]")) {
                     val pathVal = MarkdownArrayActionEngine.resolvePath(name, state)
                     setPos(getPos() + 1)
                     if (pathVal != null) {
-                        pathVal.asNumber()?.let { return EvalValue.NumberVal(it) }
-                        if (pathVal is MarkdownVariable.BoolVal) return EvalValue.BoolVal(pathVal.value)
-                        return EvalValue.StringVal(pathVal.asString())
-                    }
-                    return EvalValue.NumberVal(0.0)
-                }
-
-                // Variable lookup
-                val variable = state[name] ?: state.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
-                setPos(getPos() + 1)
-                if (variable != null) {
-                    val str = variable.asString()
-                    if (hasArithmeticOperators(str)) {
-                        val innerTokens = tokenize(str)
-                        var innerPos = 0
-                        if (innerTokens.isNotEmpty()) {
-                            val innerResult = parseExpression(innerTokens, getPos = { innerPos }, setPos = { innerPos = it }, state = state)
-                            if (innerResult != null) return innerResult
+                        pathVal.asNumber()?.let { EvalValue.NumberVal(it) }
+                            ?: if (pathVal is MarkdownVariable.BoolVal) EvalValue.BoolVal(pathVal.value)
+                            else EvalValue.StringVal(pathVal.asString())
+                    } else EvalValue.NumberVal(0.0)
+                } else {
+                    val variable = state[name] ?: state.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+                    setPos(getPos() + 1)
+                    if (variable != null) {
+                        val str = variable.asString()
+                        if (hasArithmeticOperators(str)) {
+                            val innerTokens = tokenize(str)
+                            var innerPos = 0
+                            if (innerTokens.isNotEmpty()) {
+                                val innerResult = parseExpression(innerTokens, getPos = { innerPos }, setPos = { innerPos = it }, state = state)
+                                if (innerResult != null) return applyPercent(innerResult, tokens, getPos, setPos)
+                            }
                         }
+                        val res = variable.asNumber()?.let { EvalValue.NumberVal(it) }
+                            ?: if (variable is MarkdownVariable.BoolVal) EvalValue.BoolVal(variable.value)
+                            else EvalValue.StringVal(str)
+                        return applyPercent(res, tokens, getPos, setPos)
                     }
-                    variable.asNumber()?.let { return EvalValue.NumberVal(it) }
-                    if (variable is MarkdownVariable.BoolVal) return EvalValue.BoolVal(variable.value)
-                    return EvalValue.StringVal(str)
-                }
 
-                return EvalValue.StringVal(name)
+                    val d = name.toDoubleOrNull()
+                    if (d != null) EvalValue.NumberVal(d) else EvalValue.StringVal(name)
+                }
             }
-            else -> return null
+            else -> null
         }
+
+        return result?.let { applyPercent(it, tokens, getPos, setPos) }
+    }
+
+    private fun parseCaseCall(
+        tokens: List<Token>,
+        getPos: () -> Int,
+        setPos: (Int) -> Unit,
+        state: Map<String, MarkdownVariable>
+    ): EvalValue? {
+        setPos(getPos() + 2) // Consume "case" and "("
+        val args = mutableListOf<EvalValue>()
+
+        while (getPos() < tokens.size && tokens[getPos()] !is Token.CloseParen) {
+            // Skip optional "default:" prefix
+            if (tokens[getPos()] is Token.Identifier &&
+                (tokens[getPos()] as Token.Identifier).name.equals("default", ignoreCase = true) &&
+                getPos() + 1 < tokens.size && tokens[getPos() + 1] is Token.Colon) {
+                setPos(getPos() + 2)
+            }
+
+            val arg = parseTernary(tokens, getPos, setPos, state) ?: return null
+            args.add(arg)
+
+            // Optional colon after match label, e.g. case(shippingOption, shipExpress: 15.00, ...)
+            if (getPos() < tokens.size && tokens[getPos()] is Token.Colon) {
+                setPos(getPos() + 1)
+                val valArg = parseTernary(tokens, getPos, setPos, state) ?: return null
+                args.add(valArg)
+            }
+
+            if (getPos() < tokens.size && tokens[getPos()] is Token.Comma) {
+                setPos(getPos() + 1)
+            } else {
+                break
+            }
+        }
+
+        if (getPos() < tokens.size && tokens[getPos()] is Token.CloseParen) {
+            setPos(getPos() + 1)
+        } else {
+            return null
+        }
+
+        if (args.isEmpty()) return null
+
+        // Condition-based: case(cond1, val1, cond2, val2, default)
+        if (args[0] is EvalValue.BoolVal) {
+            var i = 0
+            while (i + 1 < args.size) {
+                if (args[i].isTruthy) {
+                    return args[i + 1]
+                }
+                i += 2
+            }
+            if (i < args.size) {
+                return args[i]
+            }
+            return EvalValue.NumberVal(0.0)
+        }
+
+        // Subject-based: args[0] is subject, then pairs of (match, val), with optional trailing default
+        val subject = args[0]
+        var i = 1
+        while (i + 1 < args.size) {
+            if (valuesEqual(subject, args[i])) {
+                return args[i + 1]
+            }
+            i += 2
+        }
+        if (i < args.size) {
+            return args[i]
+        }
+        return EvalValue.NumberVal(0.0)
     }
 }

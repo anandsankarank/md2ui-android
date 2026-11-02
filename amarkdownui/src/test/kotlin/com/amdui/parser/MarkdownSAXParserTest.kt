@@ -5,6 +5,7 @@ import com.amdui.entity.MarkdownBlockType
 import com.amdui.entity.MarkdownGroup
 import com.amdui.entity.MarkdownRuleExpr
 import com.amdui.entity.MarkdownVariable
+import com.amdui.entity.toCellModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -702,6 +703,59 @@ class MarkdownSAXParserTest {
         assertTrue(mediaBlocks.any { it.media.kind == com.amdui.entity.MarkdownMediaKind.Video })
         assertTrue(mediaBlocks.any { it.media.kind == com.amdui.entity.MarkdownMediaKind.Audio })
         assertTrue(mediaBlocks.any { it.media.kind == com.amdui.entity.MarkdownMediaKind.Embed })
+    }
+
+    @Test
+    fun testCheckoutFormulasAndFormatting() {
+        val md = """
+            @headphonePrice(199.00)
+            @headphoneQty(1)
+            @cablePrice(29.00)
+            @cableQty(1)
+            @walletPrice(60.00)
+            @walletQty(1)
+            @shippingOption(shipGround)
+            @subtotal(headphonePrice * headphoneQty + cablePrice * cableQty + walletPrice * walletQty)
+            @shippingFee(case(shippingOption, shipExpress: 15.00, shipSameDay: 25.00, 0.00))
+            @tax(subtotal * 8.25%)
+            @total(subtotal + tax + shippingFee)
+
+            - Subtotal: **{{ subtotal | currency }}**
+            - Delivery: **{{ shippingFee | currency }}**
+            - Estimated Tax: **{{ tax | currency }}**
+            - Total: **{{ total | currency }}**
+
+            [Pay {{ total | currency }} Now](action:submit:order){primary}
+            [🔄 **Return & Exchange Policy** — 30-day hassle-free return guarantee](action:open-panel:returnPolicy){chevron}
+        """.trimIndent()
+
+        val (parser, blocks) = parseToBlocks(md)
+        val vars = parser.variables
+
+        val subtotal = MarkdownArithmeticEvaluator.evaluate("subtotal", vars)
+        assertEquals(288.0, subtotal ?: 0.0, 0.01)
+
+        val shipping = MarkdownArithmeticEvaluator.evaluate("shippingFee", vars)
+        assertEquals(0.0, shipping ?: -1.0, 0.01)
+
+        val tax = MarkdownArithmeticEvaluator.evaluate("tax", vars)
+        assertEquals(23.76, tax ?: 0.0, 0.01)
+
+        val total = MarkdownArithmeticEvaluator.evaluate("total", vars)
+        assertEquals(311.76, total ?: 0.0, 0.01)
+
+        val interpolatedBtn = com.amdui.ui.resolveInterpolation("Pay {{ total | currency }} Now", vars)
+        assertEquals("Pay $311.76 Now", interpolatedBtn)
+
+        val sanitizedPay = com.amdui.ui.sanitizePlatformSymbols("Pay Apple Pay (Instant & Secure)")
+        assertEquals("Apple Pay (Instant & Secure)", sanitizedPay)
+
+        val actionBlock = blocks.filterIsInstance<MarkdownBlockType.ActionBlock>().firstOrNull { it.action.attributes.containsKey("chevron") }
+        assertNotNull(actionBlock)
+        val cell = actionBlock!!.action.toCellModel(actionBlock.action.label)
+        assertEquals("🔄", cell.icon)
+        assertEquals("Return & Exchange Policy", cell.title)
+        assertEquals("30-day hassle-free return guarantee", cell.subtitle)
     }
 }
 

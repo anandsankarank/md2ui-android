@@ -1,18 +1,31 @@
 package com.amdui.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -21,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amdui.entity.MarkdownAction
 import com.amdui.entity.MarkdownVariable
+import com.amdui.entity.toCellModel
 import com.amdui.style.LocalIsDarkBackground
 import com.amdui.style.LocalMarkdownTheme
 
@@ -155,7 +169,89 @@ fun MarkdownActionView(
     }
 
 
-    val labelText = action.label.trim().removeSurrounding("**").trim()
+    val variables = state?.value ?: emptyMap()
+    val rawLabel = action.label.trim()
+    val resolvedLabel = sanitizePlatformSymbols(resolveInterpolation(rawLabel, variables))
+
+    val isInsideTable = LocalIsInsideTableView.current
+    val isChevron = action.style is MarkdownAction.Style.Chevron || isInsideTable || action.attributes.containsKey("chevron")
+
+    if (isChevron) {
+        val cell = action.toCellModel(resolvedLabel)
+        val fgColor = if (isDarkBg) Color.White else theme.colors.onSurface
+        val subtitleColor = if (isDarkBg) Color.White.copy(alpha = 0.7f) else theme.colors.onSurfaceSecondary
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !isDisabled) { handleClick() }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!cell.icon.isNullOrEmpty()) {
+                Text(
+                    text = cell.icon,
+                    fontSize = 20.sp,
+                    modifier = Modifier.padding(end = 12.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = parseInlineMarkdown(cell.title, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = fgColor
+                )
+                if (!cell.subtitle.isNullOrEmpty()) {
+                    Text(
+                        text = parseInlineMarkdown(cell.subtitle, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText),
+                        fontSize = 13.sp,
+                        color = subtitleColor
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (isDarkBg) Color.White.copy(alpha = 0.4f) else theme.colors.onSurfaceSecondary.copy(alpha = 0.6f)
+            )
+        }
+        return
+    }
+
+    if (action.style is MarkdownAction.Style.Processing) {
+        OutlinedButton(
+            onClick = handleClick,
+            modifier = baseModifier,
+            enabled = false,
+            shape = CircleShape,
+            border = BorderStroke(1.5.dp, if (isDarkBg) Color.White.copy(alpha = 0.45f) else theme.colors.primary.copy(alpha = 0.25f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = if (isDarkBg) Color.White.copy(alpha = 0.12f) else theme.colors.primary.copy(alpha = 0.06f),
+                disabledContainerColor = if (isDarkBg) Color.White.copy(alpha = 0.12f) else theme.colors.primary.copy(alpha = 0.06f)
+            )
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = if (isDarkBg) Color.White else theme.colors.primary
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = parseInlineMarkdown(resolvedLabel, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText),
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                color = if (isDarkBg) Color.White else theme.colors.onSurface
+            )
+        }
+        return
+    }
+
+    val inlineLabel = parseInlineMarkdown(resolvedLabel, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
 
     when (val style = action.style) {
         MarkdownAction.Style.Primary -> {
@@ -169,7 +265,7 @@ fun MarkdownActionView(
                     contentColor = if (isDarkBg) Color(0xFF1E3A8A) else Color.White
                 )
             ) {
-                Text(text = labelText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(text = inlineLabel, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             }
         }
         MarkdownAction.Style.Secondary -> {
@@ -183,7 +279,7 @@ fun MarkdownActionView(
                     contentColor = if (isDarkBg) Color.White else MaterialTheme.colorScheme.onSecondaryContainer
                 )
             ) {
-                Text(text = labelText, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                Text(text = inlineLabel, fontWeight = FontWeight.Medium, fontSize = 15.sp)
             }
         }
         MarkdownAction.Style.Destructive -> {
@@ -197,7 +293,7 @@ fun MarkdownActionView(
                     contentColor = MaterialTheme.colorScheme.onError
                 )
             ) {
-                Text(text = labelText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(text = inlineLabel, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             }
         }
         MarkdownAction.Style.Ghost, MarkdownAction.Style.Plain -> {
@@ -211,7 +307,7 @@ fun MarkdownActionView(
                     contentColor = if (isDestructive) MaterialTheme.colorScheme.error else if (isDarkBg) Color.White else theme.colors.primary
                 )
             ) {
-                Text(text = labelText, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                Text(text = inlineLabel, fontWeight = FontWeight.Medium, fontSize = 15.sp)
             }
         }
         is MarkdownAction.Style.Custom -> {
@@ -226,7 +322,7 @@ fun MarkdownActionView(
                         contentColor = if (isDarkBg) Color.White else theme.colors.onSurface
                     )
                 ) {
-                    Text(text = labelText, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                    Text(text = inlineLabel, fontWeight = FontWeight.Medium, fontSize = 15.sp)
                 }
             } else if (style.name.equals("chip", ignoreCase = true)) {
                 Button(
@@ -239,7 +335,7 @@ fun MarkdownActionView(
                         contentColor = if (isDarkBg) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 ) {
-                    Text(text = labelText, fontSize = 13.sp)
+                    Text(text = inlineLabel, fontSize = 13.sp)
                 }
             } else {
                 Button(
@@ -252,9 +348,12 @@ fun MarkdownActionView(
                         contentColor = if (isDarkBg) Color(0xFF1E3A8A) else Color.White
                     )
                 ) {
-                    Text(text = labelText, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                    Text(text = inlineLabel, fontWeight = FontWeight.Medium, fontSize = 15.sp)
                 }
             }
+        }
+        MarkdownAction.Style.Chevron, MarkdownAction.Style.Processing -> {
+            // Handled above
         }
     }
 }

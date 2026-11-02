@@ -17,6 +17,8 @@ data class MarkdownAction(
         object Ghost : Style()
         object Destructive : Style()
         object Plain : Style()
+        object Processing : Style()
+        object Chevron : Style()
         data class Custom(val name: String, val attributes: Map<String, String> = emptyMap()) : Style()
 
         companion object {
@@ -26,6 +28,8 @@ data class MarkdownAction(
                 "ghost" -> Ghost
                 "destructive" -> Destructive
                 "plain" -> Plain
+                "processing" -> Processing
+                "chevron", "list", "navigation", "cell", "tableview", "tableviewcell" -> Chevron
                 else -> Custom(str.trim(), attributes)
             }
         }
@@ -130,4 +134,61 @@ data class MarkdownAction(
             }
         }
     }
+}
+
+data class MarkdownActionCellModel(
+    val icon: String? = null,
+    val title: String,
+    val subtitle: String? = null
+)
+
+fun MarkdownAction.toCellModel(resolvedLabel: String): MarkdownActionCellModel {
+    val explicitIcon = attributes["icon"]
+    val explicitSubtitle = attributes["subtitle"] ?: attributes["detail"] ?: attributes["desc"]
+
+    var text = resolvedLabel.trim()
+    var detectedIcon: String? = explicitIcon
+
+    // Detect leading emoji if no explicit icon
+    if (detectedIcon == null && text.isNotEmpty()) {
+        val firstCodePoint = text.codePointAt(0)
+        val charCount = Character.charCount(firstCodePoint)
+        val type = Character.getType(firstCodePoint)
+        val isEmoji = type == Character.SURROGATE.toInt() ||
+                type == Character.OTHER_SYMBOL.toInt() ||
+                (firstCodePoint in 0x1F300..0x1F9FF) ||
+                (firstCodePoint in 0x2600..0x27BF)
+        if (isEmoji) {
+            detectedIcon = text.substring(0, charCount)
+            text = text.substring(charCount).trim()
+        }
+    }
+
+    var detectedTitle = text
+    var detectedSubtitle = explicitSubtitle
+
+    if (detectedSubtitle == null) {
+        val separators = listOf("\n", " — ", " – ", " -- ", " - ", " | ")
+        for (sep in separators) {
+            val idx = text.indexOf(sep)
+            if (idx != -1) {
+                detectedTitle = text.substring(0, idx).trim()
+                val sub = text.substring(idx + sep.length).trim()
+                if (sub.isNotEmpty()) {
+                    detectedSubtitle = sub
+                }
+                break
+            }
+        }
+    }
+
+    if (detectedTitle.startsWith("**") && detectedTitle.endsWith("**") && detectedTitle.length >= 4) {
+        detectedTitle = detectedTitle.substring(2, detectedTitle.length - 2).trim()
+    }
+
+    return MarkdownActionCellModel(
+        icon = detectedIcon,
+        title = detectedTitle,
+        subtitle = detectedSubtitle
+    )
 }

@@ -142,15 +142,21 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
             }
         }
 
+        if ((trimmed.startsWith("[") && trimmed.endsWith("]")) || (trimmed.startsWith("{") && trimmed.endsWith("}"))) {
+            return parseJsonOrPrimitive(trimmed)
+        }
+
+        if ((trimmed.startsWith("\"") && trimmed.endsWith("\"")) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+            return MarkdownVariable.StringVal(trimmed.substring(1, trimmed.length - 1))
+        }
+
+        if (trimmed.equals("true", ignoreCase = true)) return MarkdownVariable.BoolVal(true)
+        if (trimmed.equals("false", ignoreCase = true)) return MarkdownVariable.BoolVal(false)
+        val num = trimmed.toDoubleOrNull()
+        if (num != null) return MarkdownVariable.NumberVal(num)
+
         if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(trimmed)) {
-            val eval = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(trimmed, context.variables)
-            if (eval != null) {
-                return MarkdownVariable.NumberVal(eval)
-            }
-            val evalStr = com.amdui.parser.MarkdownArithmeticEvaluator.evaluateString(trimmed, context.variables)
-            if (evalStr != null) {
-                return MarkdownVariable.StringVal(evalStr)
-            }
+            return MarkdownVariable.StringVal(trimmed)
         }
 
         return parseJsonOrPrimitive(trimmed)

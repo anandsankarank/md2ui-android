@@ -35,7 +35,7 @@ fun MarkdownTextView(
     style: TextStyle = LocalTextStyle.current
 ) {
     val theme = LocalMarkdownTheme.current
-    val interpolated = resolveInterpolation(text, variables)
+    val interpolated = sanitizePlatformSymbols(resolveInterpolation(text, variables))
     val annotated = parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
 
     Text(
@@ -47,6 +47,80 @@ fun MarkdownTextView(
         textAlign = textAlign,
         style = style
     )
+}
+
+fun sanitizePlatformSymbols(text: String): String {
+    if (!text.contains('\uF8FF') && !text.contains('')) return text
+    return text
+        .replace(Regex("""[\uF8FF]\s*Pay\s+Apple\s+Pay""", RegexOption.IGNORE_CASE), "Apple Pay")
+        .replace(Regex("""[\uF8FF]\s*Pay""", RegexOption.IGNORE_CASE), "Apple Pay")
+        .replace("\uF8FF", "")
+        .replace("", "")
+}
+
+fun isKnownInterpolationFormat(str: String): Boolean {
+    val lower = str.trim().lowercase()
+    val known = setOf(
+        "currency", "number", "decimal", "percent", "phone",
+        "date", "date-short", "date-long", "date-time",
+        "uppercase", "lowercase", "capitalize",
+        "list", "display", "text",
+        "relativetime", "relative", "countdown"
+    )
+    if (known.contains(lower)) return true
+    if (str.contains('#')) return true
+    return false
+}
+
+fun parseInterpolationSegments(segments: List<String>): Triple<String, String?, String?> {
+    val key = segments[0].trim()
+    if (segments.size == 2) {
+        val seg1 = segments[1].trim()
+        return if (isKnownInterpolationFormat(seg1)) {
+            Triple(key, null, seg1)
+        } else {
+            Triple(key, seg1.ifEmpty { null }, null)
+        }
+    }
+    val fallback = if (segments.size >= 2) segments[1].trim().ifEmpty { null } else null
+    val format = if (segments.size >= 3) segments[2].trim().ifEmpty { null } else null
+    return Triple(key, fallback, format)
+}
+
+fun applyFormat(format: String, value: String, numVal: Double?, variable: MarkdownVariable?): String {
+    val fmt = format.trim().lowercase()
+    return when {
+        fmt == "currency" -> {
+            val n = numVal ?: (if (variable is MarkdownVariable.NumberVal) variable.value else value.toDoubleOrNull())
+            if (n != null) {
+                java.text.DecimalFormat("$#,##0.00").format(n)
+            } else {
+                value
+            }
+        }
+        fmt == "number" || fmt == "decimal" -> {
+            val n = numVal ?: (if (variable is MarkdownVariable.NumberVal) variable.value else value.toDoubleOrNull())
+            if (n != null) {
+                if (n % 1.0 == 0.0) java.text.DecimalFormat("#,##0").format(n)
+                else java.text.DecimalFormat("#,##0.##").format(n)
+            } else {
+                value
+            }
+        }
+        fmt == "percent" -> {
+            val n = numVal ?: (if (variable is MarkdownVariable.NumberVal) variable.value else value.toDoubleOrNull())
+            if (n != null) {
+                val pct = n * 100
+                if (pct % 1.0 == 0.0) "${pct.toLong()}%" else String.format(java.util.Locale.US, "%.1f%%", pct)
+            } else {
+                value
+            }
+        }
+        fmt == "uppercase" -> value.uppercase()
+        fmt == "lowercase" -> value.lowercase()
+        fmt == "capitalize" -> value.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.US) else it.toString() }
+        else -> value
+    }
 }
 
 /**
@@ -63,9 +137,8 @@ fun resolveInterpolation(
     return regex.replace(raw) { matchResult ->
         val inside = matchResult.groupValues[1].trim()
         val parts = inside.split('|')
-        val key = parts[0].trim()
-        val fallback = if (parts.size > 1) parts[1].trim().ifEmpty { null } else null
-        var variable = variables[key]
+        val (key, fallback, format) = parseInterpolationSegments(parts)
+        var variable = variables[key] ?: variables.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
 
         // Resolve path subscript like tasks[task-1].isCompleted
         if (variable == null && key.contains('[') && key.contains(']')) {
@@ -77,7 +150,7 @@ fun resolveInterpolation(
             val lower = key.lowercase()
             if (lower.endsWith(".completedcount")) {
                 val targetKey = key.dropLast(15)
-                val target = variables[targetKey]
+                val target = variables[targetKey] ?: variables.entries.firstOrNull { it.key.equals(targetKey, ignoreCase = true) }?.value
                 if (target is MarkdownVariable.ArrayVal) {
                     val c = target.items.count { item ->
                         if (item is MarkdownVariable.ObjectVal) {
@@ -90,7 +163,7 @@ fun resolveInterpolation(
                 }
             } else if (lower.endsWith(".pendingcount")) {
                 val targetKey = key.dropLast(13)
-                val target = variables[targetKey]
+                val target = variables[targetKey] ?: variables.entries.firstOrNull { it.key.equals(targetKey, ignoreCase = true) }?.value
                 if (target is MarkdownVariable.ArrayVal) {
                     val c = target.items.count { item ->
                         if (item is MarkdownVariable.ObjectVal) {
@@ -103,7 +176,7 @@ fun resolveInterpolation(
                 }
             } else if (lower.endsWith(".count") || lower.endsWith(".length")) {
                 val targetKey = key.substringBeforeLast('.')
-                val target = variables[targetKey]
+                val target = variables[targetKey] ?: variables.entries.firstOrNull { it.key.equals(targetKey, ignoreCase = true) }?.value
                 val count = when (target) {
                     is MarkdownVariable.ArrayVal -> target.items.size
                     is MarkdownVariable.ObjectVal -> target.properties.size
@@ -113,71 +186,45 @@ fun resolveInterpolation(
                 if (count != null) {
                     variable = MarkdownVariable.NumberVal(count.toDouble())
                 }
-            } else if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(key)) {
-                val eval = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(key, variables)
-                if (eval != null) {
-                    variable = MarkdownVariable.NumberVal(eval)
+            }
+        }
+
+        // Dynamic arithmetic or expression evaluation
+        var numResult: Double? = null
+        var strResult: String? = null
+        val rawVal = variable?.asString()
+        val exprToEval = when {
+            rawVal != null && com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(rawVal) -> rawVal
+            com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(key) -> key
+            else -> null
+        }
+
+        if (exprToEval != null) {
+            val evalNum = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(exprToEval, variables)
+            if (evalNum != null) {
+                numResult = evalNum
+                variable = MarkdownVariable.NumberVal(evalNum)
+            } else {
+                val evalStr = com.amdui.parser.MarkdownArithmeticEvaluator.evaluateString(exprToEval, variables)
+                if (evalStr != null) {
+                    strResult = evalStr
+                    variable = MarkdownVariable.StringVal(evalStr)
                 }
             }
         }
 
-        // If variable is StringVal referencing metrics or arithmetic expression
-        if (variable is MarkdownVariable.StringVal) {
-            val vStr = variable.value.trim()
-            val lower = vStr.lowercase()
-            if (lower.endsWith(".completedcount")) {
-                val targetKey = vStr.dropLast(15)
-                val target = variables[targetKey]
-                if (target is MarkdownVariable.ArrayVal) {
-                    val c = target.items.count { item ->
-                        if (item is MarkdownVariable.ObjectVal) {
-                            val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
-                            return@count v?.asBoolean() == true
-                        }
-                        false
-                    }
-                    variable = MarkdownVariable.NumberVal(c.toDouble())
-                }
-            } else if (lower.endsWith(".pendingcount")) {
-                val targetKey = vStr.dropLast(13)
-                val target = variables[targetKey]
-                if (target is MarkdownVariable.ArrayVal) {
-                    val c = target.items.count { item ->
-                        if (item is MarkdownVariable.ObjectVal) {
-                            val v = item.properties["isCompleted"] ?: item.properties["completed"] ?: item.properties["done"] ?: item.properties["isDone"]
-                            return@count v?.asBoolean() == false
-                        }
-                        false
-                    }
-                    variable = MarkdownVariable.NumberVal(c.toDouble())
-                }
-            } else if (lower.endsWith(".count") || lower.endsWith(".length")) {
-                val targetKey = vStr.substringBeforeLast('.')
-                val target = variables[targetKey]
-                val count = when (target) {
-                    is MarkdownVariable.ArrayVal -> target.items.size
-                    is MarkdownVariable.ObjectVal -> target.properties.size
-                    is MarkdownVariable.StringVal -> target.value.length
-                    else -> null
-                }
-                if (count != null) {
-                    variable = MarkdownVariable.NumberVal(count.toDouble())
-                }
-            } else if (com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(vStr)) {
-                val eval = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(vStr, variables)
-                if (eval != null) {
-                    variable = MarkdownVariable.NumberVal(eval)
-                }
-            }
-        }
-
-        if (variable != null) {
-            if (forTemplate) variable.interpolationValue() else variable.asString()
-        } else if (fallback != null) {
-            fallback
+        val rawResolved = if (forTemplate) {
+            variable?.interpolationValue()
         } else {
-            matchResult.value
+            strResult ?: variable?.asString()
         }
+
+        var finalValue = rawResolved ?: fallback ?: (if (format != null) null else matchResult.value)
+        if (finalValue != null && format != null) {
+            finalValue = applyFormat(format, finalValue, numResult ?: variable?.asNumber(), variable)
+        }
+
+        finalValue ?: matchResult.value
     }
 }
 

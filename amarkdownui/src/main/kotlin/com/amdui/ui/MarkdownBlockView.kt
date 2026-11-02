@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +53,8 @@ import com.amdui.parser.MarkdownRuleExprParser
 import com.amdui.style.LocalIsDarkBackground
 import com.amdui.style.LocalMarkdownTheme
 import com.amdui.style.MarkdownTheme
+
+val LocalIsInsideTableView = compositionLocalOf { false }
 
 /**
  * Dispatcher composable rendering any [MarkdownBlockType] intermediate node.
@@ -242,7 +245,10 @@ fun MarkdownBlockView(
         }
 
         is MarkdownBlockType.DividerBlock -> {
-            val dividerModifier = if (block.isFullBleed) {
+            val isInsideTable = LocalIsInsideTableView.current
+            val dividerModifier = if (isInsideTable) {
+                modifier.fillMaxWidth().padding(start = 52.dp)
+            } else if (block.isFullBleed) {
                 modifier.fillMaxWidth().markdownBleedLayout()
             } else {
                 modifier.fillMaxWidth().markdownIgnoreInContainerSizing()
@@ -409,25 +415,38 @@ private fun renderGroupBlock(
     val hasBgImage = resolvedBgImage != null
     val isHero = group.style == MarkdownGroup.Style.Hero
 
+    val isTableView = group.style is MarkdownGroup.Style.TableView ||
+        (group.style is MarkdownGroup.Style.Card && (group.attributes.containsKey("tableview") || group.children.any { it is MarkdownBlockType.ActionBlock && (it.action.style is MarkdownAction.Style.Chevron || it.action.attributes.containsKey("chevron")) }))
+
     val cornerRadius = when {
         isHero -> 0.dp
         group.style is MarkdownGroup.Style.Card ||
         group.style is MarkdownGroup.Style.PositiveCard ||
         group.style is MarkdownGroup.Style.NegativeCard ||
-        group.style is MarkdownGroup.Style.NeutralCard -> theme.dimensions.cardCornerRadius
+        group.style is MarkdownGroup.Style.NeutralCard ||
+        group.style is MarkdownGroup.Style.TableView ||
+        isTableView -> theme.dimensions.cardCornerRadius
         hasBgImage -> theme.dimensions.cardCornerRadius
         else -> 0.dp
     }
     val shape = RoundedCornerShape(cornerRadius)
 
     val (styleModifier, paddingHorizontal, paddingVertical) = when (group.style) {
+        MarkdownGroup.Style.TableView -> Triple(
+            Modifier
+                .clip(shape)
+                .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.border, shape)
+                .background(theme.colors.surface),
+            0.dp,
+            0.dp
+        )
         MarkdownGroup.Style.Card -> Triple(
             Modifier
                 .clip(shape)
                 .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.border, shape)
                 .background(theme.colors.surface),
-            theme.dimensions.compactCardPaddingHorizontal,
-            theme.dimensions.compactCardPaddingVertical
+            if (isTableView) 0.dp else theme.dimensions.compactCardPaddingHorizontal,
+            if (isTableView) 0.dp else theme.dimensions.compactCardPaddingVertical
         )
         MarkdownGroup.Style.PositiveCard -> Triple(
             Modifier
@@ -485,7 +504,7 @@ private fun renderGroupBlock(
     val isLightOverlay = (group.attributes["overlay"] ?: group.attributes["scrim"]) == "light"
     val groupIsDark = when {
         hasBgImage -> !isLightOverlay
-        group.style is MarkdownGroup.Style.Card -> theme.colors.surface.luminance() < 0.5f
+        group.style is MarkdownGroup.Style.Card || group.style is MarkdownGroup.Style.TableView -> theme.colors.surface.luminance() < 0.5f
         group.style is MarkdownGroup.Style.PositiveCard -> theme.colors.positiveBackground.luminance() < 0.5f
         group.style is MarkdownGroup.Style.NegativeCard -> theme.colors.negativeBackground.luminance() < 0.5f
         group.style is MarkdownGroup.Style.NeutralCard -> theme.colors.neutralBackground.luminance() < 0.5f
@@ -548,12 +567,13 @@ private fun renderGroupBlock(
             CompositionLocalProvider(
                 LocalMarkdownTheme provides effectiveTheme,
                 LocalContentColor provides (if (groupIsDark) Color.White else effectiveTheme.colors.onSurface),
-                LocalIsDarkBackground provides groupIsDark
+                LocalIsDarkBackground provides groupIsDark,
+                LocalIsInsideTableView provides isTableView
             ) {
                 // Apply Layout container
                 when (group.layout) {
                     MarkdownGroup.Layout.Column -> {
-                        AdaptiveVerticalLayout(spacing = theme.dimensions.contentSpacing) {
+                        AdaptiveVerticalLayout(spacing = if (isTableView) 0.dp else theme.dimensions.contentSpacing) {
                             RenderGroupChildren(group.children, state = state, onAction = onAction)
                         }
                     }
