@@ -101,7 +101,14 @@ data class MarkdownAction(
                 }
 
                 return when {
-                    trimmed.startsWith("open-panel:") -> OpenPanel(trimmed.substringAfter("open-panel:").trim())
+                    lower.startsWith("open-panel:") -> {
+                        val id = trimmed.substring(11).trim().trimStart('/')
+                        OpenPanel(id)
+                    }
+                    lower.startsWith("panel:") -> {
+                        val id = trimmed.substring(6).trim().trimStart('/')
+                        OpenPanel(id)
+                    }
                     trimmed.startsWith("set:") -> {
                         val body = trimmed.substringAfter("set:").trim()
                         val equalsIndex = body.indexOf('=')
@@ -128,9 +135,21 @@ data class MarkdownAction(
                             Submit(body, emptyList())
                         }
                     }
-                    trimmed.equals("dismiss", ignoreCase = true) -> Dismiss
+                    lower == "dismiss" || lower == "close" -> Dismiss
                     else -> Action(trimmed)
                 }
+            }
+
+            fun findOpenPanel(trigger: Trigger?): OpenPanel? = when (trigger) {
+                is OpenPanel -> trigger
+                is Composite -> trigger.triggers.firstNotNullOfOrNull { findOpenPanel(it) }
+                else -> null
+            }
+
+            fun isDismiss(trigger: Trigger?): Boolean = when (trigger) {
+                is Dismiss -> true
+                is Composite -> trigger.triggers.any { isDismiss(it) }
+                else -> false
             }
         }
     }

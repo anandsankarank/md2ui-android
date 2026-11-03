@@ -1,15 +1,37 @@
 package com.amdui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.amdui.adaptive.AdaptiveVerticalLayout
 import com.amdui.entity.MarkdownAction
 import com.amdui.entity.MarkdownBlockType
@@ -21,6 +43,8 @@ import com.amdui.style.LocalMarkdownTheme
 import com.amdui.style.MarkdownTheme
 import com.amdui.style.MarkdownThemeProvider
 import com.amdui.ui.MarkdownBlockView
+
+val LocalMarkdownPanels = compositionLocalOf<Map<String, MarkdownSAXParser.PanelData>> { emptyMap() }
 
 /**
  * Primary Composable entry point for AMarkdownUI on Android (ADR 007).
@@ -53,6 +77,7 @@ import com.amdui.ui.MarkdownBlockView
  * }
  * ```
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MarkdownView(
     markdown: String,
@@ -67,7 +92,7 @@ fun MarkdownView(
     // Track array signature so loop blocks re-expand when array items are inserted, removed, or mutated
     val arraySignature = effectiveState.value.filter { it.value is MarkdownVariable.ArrayVal }
 
-    // Parse AST and extract declared data variables
+    // Parse AST and extract declared data variables and panel definitions
     val parsedData = remember(markdown, arraySignature) {
         val parser = MarkdownSAXParser()
         for ((k, v) in effectiveState.value) {
@@ -82,8 +107,38 @@ fun MarkdownView(
 
         ParsedMarkdownResult(
             blocks = accumulator.getResult(),
-            initialVariables = parser.variables
+            initialVariables = parser.variables,
+            panelDefinitions = parser.panelDefinitions.toMap()
         )
+    }
+
+    val parentPanels = LocalMarkdownPanels.current
+    val allPanels = remember(parentPanels, parsedData.panelDefinitions) {
+        parentPanels + parsedData.panelDefinitions
+    }
+
+    var activeSheetPanel by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
+    var activeAlertDialog by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
+
+    val internalOnAction: (MarkdownAction) -> Unit = { action ->
+        val openPanel = MarkdownAction.Trigger.findOpenPanel(action.trigger)
+        if (openPanel != null) {
+            val panel = allPanels[openPanel.panelId]
+            if (panel != null) {
+                when (panel.displayMode.lowercase()) {
+                    "alert" -> activeAlertDialog = panel
+                    else -> activeSheetPanel = panel
+                }
+            }
+        }
+        if (MarkdownAction.Trigger.isDismiss(action.trigger)) {
+            activeSheetPanel = null
+            activeAlertDialog = null
+        }
+        if (activeAlertDialog != null) {
+            activeAlertDialog = null
+        }
+        onAction?.invoke(action)
     }
 
     // Merge declared document variables into state upon initialization
@@ -128,9 +183,106 @@ fun MarkdownView(
                 MarkdownBlockView(
                     block = block,
                     state = effectiveState,
-                    onAction = onAction
+                    onAction = internalOnAction
                 )
             }
+        }
+
+        if (activeSheetPanel != null) {
+            val currentSheet = activeSheetPanel!!
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            val isDark = LocalIsDarkBackground.current
+
+            ModalBottomSheet(
+                onDismissRequest = { activeSheetPanel = null },
+                sheetState = sheetState,
+                containerColor = if (isDark) Color(0xFF1F2937) else Color.White,
+                contentColor = if (isDark) Color.White else Color(0xFF111827),
+                dragHandle = {
+                    BottomSheetDefaults.DragHandle()
+                }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 32.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = currentSheet.title.ifEmpty { "Details" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color.White else Color(0xFF111827)
+                        )
+                        TextButton(onClick = { activeSheetPanel = null }) {
+                            Text(
+                                text = "Done",
+                                fontWeight = FontWeight.SemiBold,
+                                color = theme?.colors?.primary ?: activeTheme.colors.primary
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        color = if (isDark) Color(0xFF374151) else Color(0xFFE5E7EB),
+                        thickness = 0.5.dp
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
+                    ) {
+                        MarkdownView(
+                            markdown = currentSheet.rawMarkdown,
+                            state = effectiveState,
+                            theme = theme,
+                            onAction = internalOnAction
+                        )
+                    }
+                }
+            }
+        }
+
+        if (activeAlertDialog != null) {
+            val currentDialog = activeAlertDialog!!
+            val isDark = LocalIsDarkBackground.current
+
+            AlertDialog(
+                onDismissRequest = { activeAlertDialog = null },
+                title = if (currentDialog.title.isNotEmpty()) {
+                    {
+                        Text(
+                            text = currentDialog.title,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color.White else Color(0xFF111827)
+                        )
+                    }
+                } else null,
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        MarkdownView(
+                            markdown = currentDialog.rawMarkdown,
+                            state = effectiveState,
+                            theme = theme,
+                            onAction = internalOnAction
+                        )
+                    }
+                },
+                confirmButton = {},
+                containerColor = if (isDark) Color(0xFF1F2937) else Color.White,
+                titleContentColor = if (isDark) Color.White else Color(0xFF111827),
+                textContentColor = if (isDark) Color.White else Color(0xFF111827)
+            )
         }
     }
 
@@ -144,6 +296,7 @@ fun MarkdownView(
 
     CompositionLocalProvider(
         LocalIsDarkBackground provides isDarkBackground,
+        LocalMarkdownPanels provides allPanels,
         com.amdui.ui.LocalInputErrors provides inputErrors,
         com.amdui.ui.LocalDocumentInputs provides documentInputs
     ) {
@@ -160,5 +313,7 @@ fun MarkdownView(
 
 private data class ParsedMarkdownResult(
     val blocks: List<MarkdownBlockType>,
-    val initialVariables: Map<String, MarkdownVariable>
+    val initialVariables: Map<String, MarkdownVariable>,
+    val panelDefinitions: Map<String, MarkdownSAXParser.PanelData> = emptyMap()
 )
+

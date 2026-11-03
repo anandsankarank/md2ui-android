@@ -757,7 +757,74 @@ class MarkdownSAXParserTest {
         assertEquals("Return & Exchange Policy", cell.title)
         assertEquals("30-day hassle-free return guarantee", cell.subtitle)
     }
+
+    @Test
+    fun testCheckoutPanelParsing() {
+        val md = """
+            ::: tableview
+            [🛡️ **Purchase Protection** — 100% money-back guarantee within 30 days](action:open-panel:returnPolicy){chevron}
+            ***
+            [🚚 **Complimentary Delivery** — Free ground shipping on orders over $50](action:open-panel:deliveryPolicy; set:shippingOption=shipGround){chevron}
+            :::
+
+            >>> returnPolicy
+            title: Return & Exchange Policy
+            displayMode: sheet
+            ---
+            ### 30-Day Money-Back Guarantee
+            We accept returns for all retail orders within **30 days** of delivery.
+            >>>
+
+            >>> deliveryPolicy
+            title: Complimentary Delivery
+            displayMode: sheet
+            ---
+            ### 🚚 Free Standard Ground Delivery
+            All retail orders over **${'$'}50.00** automatically qualify for complimentary Standard Ground delivery.
+            >>>
+        """.trimIndent()
+
+        val (parser, blocks) = parseToBlocks(md)
+
+        // Verify panels registered
+        assertTrue(parser.panelDefinitions.containsKey("returnPolicy"))
+        val returnPanel = parser.panelDefinitions["returnPolicy"]!!
+        assertEquals("Return & Exchange Policy", returnPanel.title)
+        assertEquals("sheet", returnPanel.displayMode)
+        assertTrue(returnPanel.rawMarkdown.contains("### 30-Day Money-Back Guarantee"))
+
+        assertTrue(parser.panelDefinitions.containsKey("deliveryPolicy"))
+        val deliveryPanel = parser.panelDefinitions["deliveryPolicy"]!!
+        assertEquals("Complimentary Delivery", deliveryPanel.title)
+        assertEquals("sheet", deliveryPanel.displayMode)
+        assertTrue(deliveryPanel.rawMarkdown.contains("### 🚚 Free Standard Ground Delivery"))
+
+        // Verify action triggers
+        val group = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().firstOrNull()
+        assertNotNull(group)
+        val actions = group!!.children.filterIsInstance<MarkdownBlockType.ActionBlock>().map { it.action }
+        assertEquals(2, actions.size)
+
+        // Action 1: Purchase Protection
+        val act1 = actions[0]
+        val openPanel1 = MarkdownAction.Trigger.findOpenPanel(act1.trigger)
+        assertNotNull(openPanel1)
+        assertEquals("returnPolicy", openPanel1?.panelId)
+
+        // Action 2: Complimentary Delivery (Composite trigger with open-panel and set)
+        val act2 = actions[1]
+        val openPanel2 = MarkdownAction.Trigger.findOpenPanel(act2.trigger)
+        assertNotNull(openPanel2)
+        assertEquals("deliveryPolicy", openPanel2?.panelId)
+        assertTrue(act2.trigger is MarkdownAction.Trigger.Composite)
+        val composite = act2.trigger as MarkdownAction.Trigger.Composite
+        val setTrigger = composite.triggers.filterIsInstance<MarkdownAction.Trigger.Set>().firstOrNull()
+        assertNotNull(setTrigger)
+        assertEquals("shippingOption", setTrigger?.key)
+        assertEquals("shipGround", setTrigger?.value)
+    }
 }
+
 
 
 

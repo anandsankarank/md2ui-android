@@ -141,9 +141,11 @@ class ActionLinkHandler : MarkdownLineHandler {
 
                 // Validate that this is indeed an action
                 val isAction = destination.contains("action:") || destination.contains("event:") ||
+                        destination.contains("open-panel:") || destination.contains("panel:") ||
                         destination.contains("set:") || destination.contains("toggle:") ||
                         destination.contains("insert:") || destination.contains("delete:") ||
                         destination.contains("remove:") || destination.contains("clear:") ||
+                        destination.equals("dismiss", ignoreCase = true) || destination.equals("close", ignoreCase = true) ||
                         attrMap.containsKey("style") || attrMap.containsKey("primary") ||
                         attrMap.containsKey("secondary") || attrMap.containsKey("ghost") ||
                         attrMap.containsKey("destructive") || attrMap.containsKey("disabled") ||

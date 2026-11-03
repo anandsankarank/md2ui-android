@@ -265,8 +265,20 @@ fun DemoApp() {
                     }
                 }
             }
+            is MarkdownAction.Trigger.OpenPanel,
+            is MarkdownAction.Trigger.Composite,
+            is MarkdownAction.Trigger.Set,
+            is MarkdownAction.Trigger.Toggle,
+            is MarkdownAction.Trigger.Clear,
+            is MarkdownAction.Trigger.InsertItem,
+            is MarkdownAction.Trigger.RemoveItem,
+            is MarkdownAction.Trigger.Dismiss -> {
+                // Handled natively by MarkdownView (panels/sheets and state updates)
+            }
             else -> {
-                showToast("Action triggered: $label")
+                if (label.isNotEmpty()) {
+                    showToast("Action triggered: $label")
+                }
             }
         }
     }
