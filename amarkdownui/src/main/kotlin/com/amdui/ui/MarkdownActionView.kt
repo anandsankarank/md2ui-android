@@ -182,7 +182,7 @@ fun MarkdownActionView(
         val subtitleColor = if (isDarkBg) Color.White.copy(alpha = 0.7f) else theme.colors.onSurfaceSecondary
 
         Row(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .clickable(enabled = !isDisabled) { handleClick() }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -217,6 +217,7 @@ fun MarkdownActionView(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
+                modifier = Modifier.size(20.dp),
                 tint = if (isDarkBg) Color.White.copy(alpha = 0.4f) else theme.colors.onSurfaceSecondary.copy(alpha = 0.6f)
             )
         }

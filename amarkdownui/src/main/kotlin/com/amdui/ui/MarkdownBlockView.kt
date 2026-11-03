@@ -430,10 +430,12 @@ private fun renderGroupBlock(
         else -> 0.dp
     }
     val shape = RoundedCornerShape(cornerRadius)
+    val inFlow = com.amdui.adaptive.LocalInFlowLayout.current
 
     val (styleModifier, paddingHorizontal, paddingVertical) = when (group.style) {
         MarkdownGroup.Style.TableView -> Triple(
             Modifier
+                .then(if (inFlow) Modifier else Modifier.fillMaxWidth())
                 .clip(shape)
                 .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.border, shape)
                 .background(theme.colors.surface),
@@ -442,6 +444,7 @@ private fun renderGroupBlock(
         )
         MarkdownGroup.Style.Card -> Triple(
             Modifier
+                .then(if (inFlow) Modifier else Modifier.fillMaxWidth())
                 .clip(shape)
                 .border(1.dp, if (hasBgImage) Color.White.copy(alpha = 0.25f) else theme.colors.border, shape)
                 .background(theme.colors.surface),
@@ -552,7 +555,6 @@ private fun renderGroupBlock(
             )
         }
 
-        val inFlow = com.amdui.adaptive.LocalInFlowLayout.current
         val innerBoxModifier = if (inFlow) {
             Modifier.padding(horizontal = paddingHorizontal, vertical = paddingVertical)
         } else {
@@ -573,7 +575,19 @@ private fun renderGroupBlock(
                 // Apply Layout container
                 when (group.layout) {
                     MarkdownGroup.Layout.Column -> {
-                        AdaptiveVerticalLayout(spacing = if (isTableView) 0.dp else theme.dimensions.contentSpacing) {
+                        val shouldFill = isTableView || !inFlow ||
+                            group.style is MarkdownGroup.Style.Card ||
+                            group.style is MarkdownGroup.Style.TableView ||
+                            group.style is MarkdownGroup.Style.PositiveCard ||
+                            group.style is MarkdownGroup.Style.NegativeCard ||
+                            group.style is MarkdownGroup.Style.NeutralCard ||
+                            group.style is MarkdownGroup.Style.Hero
+
+                        AdaptiveVerticalLayout(
+                            modifier = if (shouldFill) Modifier.fillMaxWidth() else Modifier,
+                            spacing = if (isTableView) 0.dp else theme.dimensions.contentSpacing,
+                            isFullWidth = shouldFill
+                        ) {
                             RenderGroupChildren(group.children, state = state, onAction = onAction)
                         }
                     }
