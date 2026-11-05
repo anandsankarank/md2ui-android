@@ -22,7 +22,7 @@ class ActionLinkHandler : MarkdownLineHandler {
     )
 
     private fun parseAttributes(raw: String, map: MutableMap<String, String>) {
-        val items = mutableListOf<String>()
+        var items = mutableListOf<String>()
         val cur = StringBuilder()
         var inQuotes = false
         var parenDepth = 0
@@ -44,6 +44,35 @@ class ActionLinkHandler : MarkdownLineHandler {
             }
         }
         if (cur.isNotBlank()) items.add(cur.toString().trim())
+
+        // If there were no commas, fall back to space-separated tokenization (respecting quotes & parens)
+        if (items.size <= 1 && !raw.contains(',')) {
+            val spaceTokens = mutableListOf<String>()
+            val token = StringBuilder()
+            inQuotes = false
+            parenDepth = 0
+            for (ch in raw) {
+                if (ch == '"' || ch == '\'') {
+                    inQuotes = !inQuotes
+                    token.append(ch)
+                } else if (ch == '(' && !inQuotes) {
+                    parenDepth++
+                    token.append(ch)
+                } else if (ch == ')' && !inQuotes) {
+                    if (parenDepth > 0) parenDepth--
+                    token.append(ch)
+                } else if (ch.isWhitespace() && !inQuotes && parenDepth == 0) {
+                    if (token.isNotBlank()) {
+                        spaceTokens.add(token.toString().trim())
+                        token.clear()
+                    }
+                } else {
+                    token.append(ch)
+                }
+            }
+            if (token.isNotBlank()) spaceTokens.add(token.toString().trim())
+            items = spaceTokens
+        }
 
         for (item in items) {
             if (item.contains(':')) {
@@ -174,6 +203,7 @@ class ActionLinkHandler : MarkdownLineHandler {
     override fun handle(line: String, context: MarkdownParserContext) {
         val trimmed = line.trim()
         val tokens = tokenize(trimmed) ?: return
+        context.closeImplicitBlocks()
         val actions = mutableListOf<MarkdownAction>()
         var hasSpacer = false
         var hasEqualSplit = false

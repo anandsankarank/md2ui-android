@@ -823,6 +823,65 @@ class MarkdownSAXParserTest {
         assertEquals("shippingOption", setTrigger?.key)
         assertEquals("shipGround", setTrigger?.value)
     }
+
+    @Test
+    fun testRowWithGroupAttributeAndActions() {
+        val md = """
+            ::: row
+            Qty: **2**
+            [−](action:set:headphoneQty=headphoneQty - 1){ghost disabled:"headphoneQty <= 1"}
+            [+](action:set:headphoneQty=headphoneQty + 1){ghost}
+            [Remove](action:set:headphoneQty=0){ghost}
+            :::
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val row = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().firstOrNull()
+        assertNotNull(row)
+        // Qty: **2** should be treated as group attribute, NOT a child element
+        assertEquals("**2**", row!!.attributes["Qty"])
+        assertEquals("**2**", row.attributes["qty"])
+        assertEquals(3, row.children.size)
+
+        // Child 0 must be action [-] with ghost style and disabled attribute
+        assertTrue(row.children[0] is MarkdownBlockType.ActionBlock)
+        val act1 = (row.children[0] as MarkdownBlockType.ActionBlock).action
+        assertEquals("−", act1.label)
+        assertEquals(MarkdownAction.Style.Ghost, act1.style)
+        assertEquals("headphoneQty <= 1", act1.attributes["disabled"])
+
+        // Child 1 must be action [+] with ghost style
+        assertTrue(row.children[1] is MarkdownBlockType.ActionBlock)
+        val act2 = (row.children[1] as MarkdownBlockType.ActionBlock).action
+        assertEquals("+", act2.label)
+        assertEquals(MarkdownAction.Style.Ghost, act2.style)
+
+        // Child 2 must be action [Remove] with ghost style
+        assertTrue(row.children[2] is MarkdownBlockType.ActionBlock)
+        val act3 = (row.children[2] as MarkdownBlockType.ActionBlock).action
+        assertEquals("Remove", act3.label)
+        assertEquals(MarkdownAction.Style.Ghost, act3.style)
+    }
+
+    @Test
+    fun testRowWithEmptyLineBeforeParagraph() {
+        val md = """
+            ::: row
+
+            Qty: **2**
+            [−](action:set:headphoneQty=headphoneQty - 1){ghost disabled:"headphoneQty <= 1"}
+            :::
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        val row = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>().firstOrNull()
+        assertNotNull(row)
+        // Empty line ends the header, so Qty is parsed as paragraph content
+        assertEquals(2, row!!.children.size)
+        assertTrue(row.children[0] is MarkdownBlockType.Paragraph)
+        assertEquals("Qty: **2**", (row.children[0] as MarkdownBlockType.Paragraph).text)
+        assertTrue(row.children[1] is MarkdownBlockType.ActionBlock)
+    }
 }
 
 

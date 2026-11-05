@@ -21,6 +21,7 @@ class HeaderHandler : MarkdownLineHandler {
     override fun handle(line: String, context: MarkdownParserContext) {
         val trimmed = line.trim()
         val match = headerRegex.matchEntire(trimmed) ?: return
+        context.closeImplicitBlocks()
         val level = match.groupValues[1].length
         val rawContent = match.groupValues[2]
 

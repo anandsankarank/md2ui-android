@@ -389,14 +389,19 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 return
             }
             if (trimmed.contains(':')) {
-                val k = trimmed.substringBefore(':').trim()
-                if (k.lowercase() in KNOWN_HEADER_KEYS) {
-                    val v = unquote(trimmed.substringAfter(':').trim())
-                    top.attributes[k] = v
-                    if (k.equals("id", ignoreCase = true) && top.id == null) {
-                        top.id = v
+                val colonIdx = trimmed.indexOf(':')
+                if (colonIdx > 0 && !DISALLOWED_HEADER_PREFIXES.any { trimmed.startsWith(it) }) {
+                    val key = trimmed.substring(0, colonIdx).trim()
+                    if (key.isNotEmpty() && key.all { it.isLetterOrDigit() || it == '-' || it == '_' }) {
+                        val rawVal = trimmed.substring(colonIdx + 1).trim()
+                        val v = unquote(rawVal)
+                        top.attributes[key] = v
+                        top.attributes[key.lowercase()] = v
+                        if (key.equals("id", ignoreCase = true) && top.id == null) {
+                            top.id = v
+                        }
+                        return
                     }
-                    return
                 }
             }
         }
@@ -723,19 +728,20 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         return results
     }
 
-    private val KNOWN_HEADER_KEYS = setOf(
-        "bg-image", "bg_image", "bgimage", "style", "layout", "if", "unless", "id",
-        "columns", "min-cell-width", "min-width", "color", "palette", "selection",
-        "bind", "onselect", "trigger", "interactive"
-    )
+    companion object {
+        private val DISALLOWED_HEADER_PREFIXES = listOf(
+            "[", "?", "#", ">", "|", "~", "!", "+", "^", "`", "@", "*", "-"
+        )
+    }
 
     private fun isHeaderAttribute(trimmed: String): Boolean {
         if (trimmed.isEmpty()) return false
         if (trimmed == "---") return true
         val colonIdx = trimmed.indexOf(':')
         if (colonIdx > 0) {
-            val key = trimmed.substring(0, colonIdx).trim().lowercase()
-            return key in KNOWN_HEADER_KEYS
+            if (DISALLOWED_HEADER_PREFIXES.any { trimmed.startsWith(it) }) return false
+            val key = trimmed.substring(0, colonIdx).trim()
+            return key.isNotEmpty() && key.all { it.isLetterOrDigit() || it == '-' || it == '_' }
         }
         return false
     }

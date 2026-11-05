@@ -646,7 +646,7 @@ private fun renderGroupBlock(
                                 } else if (child is MarkdownBlockType.ImageBlock) {
                                     val imgMod = if (child.width == null && child.height == null) Modifier.size(72.dp) else Modifier
                                     MarkdownBlockView(child, modifier = imgMod, state = state, onAction = onAction)
-                                } else if (group.children.size > 1) {
+                                } else if (child is MarkdownBlockType.GroupBlock) {
                                     Box(modifier = Modifier.weight(1f)) {
                                         MarkdownBlockView(child, state = state, onAction = onAction)
                                     }
