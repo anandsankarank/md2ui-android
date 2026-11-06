@@ -536,6 +536,20 @@ class MarkdownSAXParserTest {
         // Compound rule evaluation test
         val emptyCartExpr = MarkdownRuleExprParser.parse("headphoneQty == 0 and cableQty == 0 and walletQty == 0")
         assertFalse(emptyCartExpr.evaluate(variables))
+
+        val shippingCard = blocks.filterIsInstance<MarkdownBlockType.GroupBlock>()
+            .firstOrNull { it.children.any { c -> c is MarkdownBlockType.Header && c.text.contains("Shipping Address") } }
+        assertNotNull(shippingCard)
+        assertEquals(MarkdownGroup.Layout.Column, shippingCard!!.layout)
+        assertEquals(4, shippingCard.children.size)
+
+        val shippingRow = shippingCard.children[3] as MarkdownBlockType.GroupBlock
+        assertEquals(MarkdownGroup.Layout.Row, shippingRow.layout)
+        assertEquals(2, shippingRow.children.size)
+        assertTrue(shippingRow.children[0] is MarkdownBlockType.InputBlock)
+        assertEquals("city", (shippingRow.children[0] as MarkdownBlockType.InputBlock).input.id)
+        assertTrue(shippingRow.children[1] is MarkdownBlockType.InputBlock)
+        assertEquals("postalCode", (shippingRow.children[1] as MarkdownBlockType.InputBlock).input.id)
     }
 
     @Test

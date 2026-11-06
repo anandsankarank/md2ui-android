@@ -630,9 +630,10 @@ private fun renderGroupBlock(
                     }
 
                     MarkdownGroup.Layout.Row -> {
-                        val allGroups = group.children.filter { !(it is MarkdownBlockType.GroupBlock && it.style is MarkdownGroup.Style.Spacer) }
-                            .all { it is MarkdownBlockType.GroupBlock }
-                        val rowAlignment = if (allGroups && group.children.isNotEmpty()) Alignment.Top else Alignment.CenterVertically
+                        val hasInputsOrGroups = group.children.any {
+                            it is MarkdownBlockType.InputBlock || (it is MarkdownBlockType.GroupBlock && it.style !is MarkdownGroup.Style.Spacer)
+                        }
+                        val rowAlignment = if (hasInputsOrGroups && group.children.isNotEmpty()) Alignment.Top else Alignment.CenterVertically
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = rowAlignment,
@@ -647,6 +648,10 @@ private fun renderGroupBlock(
                                     val imgMod = if (child.width == null && child.height == null) Modifier.size(72.dp) else Modifier
                                     MarkdownBlockView(child, modifier = imgMod, state = state, onAction = onAction)
                                 } else if (child is MarkdownBlockType.GroupBlock) {
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        MarkdownBlockView(child, state = state, onAction = onAction)
+                                    }
+                                } else if (child is MarkdownBlockType.InputBlock) {
                                     Box(modifier = Modifier.weight(1f)) {
                                         MarkdownBlockView(child, state = state, onAction = onAction)
                                     }

@@ -196,6 +196,13 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
 
         for (token in tokens) {
             val lower = token.lowercase()
+            if (token.endsWith(':') && token.length > 1 && inputId.isEmpty()) {
+                val candidateId = token.dropLast(1).trim()
+                if (candidateId.isNotEmpty() && !knownWidgets.contains(candidateId.lowercase()) && !knownValueTypes.contains(candidateId.lowercase())) {
+                    inputId = candidateId
+                    continue
+                }
+            }
             if (token.contains(':')) {
                 val colonIdx = token.indexOf(':')
                 val prefix = token.substring(0, colonIdx)
