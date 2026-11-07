@@ -7,7 +7,7 @@ import com.amdui.entity.MarkdownRuleExpr
  */
 object MarkdownRuleExprParser {
 
-    fun parse(raw: String): MarkdownRuleExpr {
+    fun parse(raw: String, contextField: String? = null): MarkdownRuleExpr {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return MarkdownRuleExpr.Truthy("")
 
@@ -17,51 +17,98 @@ object MarkdownRuleExprParser {
         // Check for logical OR (outside parentheses)
         val orParts = splitTopLevel(trimmed, "||")
         if (orParts.size > 1) {
-            return orParts.map { parse(it) }
+            return orParts.map { parse(it, contextField) }
                 .reduce { acc, expr -> MarkdownRuleExpr.Or(acc, expr) }
         }
         val orWordParts = splitTopLevel(trimmed, "or")
         if (orWordParts.size > 1) {
-            return orWordParts.map { parse(it) }
+            return orWordParts.map { parse(it, contextField) }
                 .reduce { acc, expr -> MarkdownRuleExpr.Or(acc, expr) }
         }
 
         // Check for logical AND (outside parentheses)
         val andParts = splitTopLevel(trimmed, "&&")
         if (andParts.size > 1) {
-            return andParts.map { parse(it) }
+            return andParts.map { parse(it, contextField) }
                 .reduce { acc, expr -> MarkdownRuleExpr.And(acc, expr) }
         }
         val andWordParts = splitTopLevel(trimmed, "and")
         if (andWordParts.size > 1) {
-            return andWordParts.map { parse(it) }
+            return andWordParts.map { parse(it, contextField) }
                 .reduce { acc, expr -> MarkdownRuleExpr.And(acc, expr) }
         }
 
         // Check for NOT
         if (trimmed.startsWith("not ", ignoreCase = true)) {
-            return MarkdownRuleExpr.Not(parse(trimmed.substring(4).trim()))
+            return MarkdownRuleExpr.Not(parse(trimmed.substring(4).trim(), contextField))
         }
         if (trimmed.startsWith("!") && !trimmed.startsWith("!=")) {
-            return MarkdownRuleExpr.Not(parse(trimmed.substring(1).trim()))
+            return MarkdownRuleExpr.Not(parse(trimmed.substring(1).trim(), contextField))
         }
 
-        // Check for empty(field)
+        // Check for empty or empty(field)
+        if (trimmed.equals("empty", ignoreCase = true) || trimmed.equals("empty()", ignoreCase = true)) {
+            return MarkdownRuleExpr.Not(MarkdownRuleExpr.Truthy(contextField ?: "empty"))
+        }
         if (trimmed.startsWith("empty(") && trimmed.endsWith(")")) {
             val inner = trimmed.substring(6, trimmed.length - 1).trim()
-            return MarkdownRuleExpr.Not(MarkdownRuleExpr.Truthy(inner))
+            val target = if (inner.isEmpty()) (contextField ?: "") else inner
+            return MarkdownRuleExpr.Not(MarkdownRuleExpr.Truthy(target))
+        }
+
+        // Check for matches(pattern) or matches(field, pattern)
+        if (trimmed.startsWith("matches(") && trimmed.endsWith(")")) {
+            val inner = trimmed.substring(8, trimmed.length - 1).trim()
+            val (target, pattern) = if (inner.contains(",") && !inner.startsWith("\"") && !inner.startsWith("'")) {
+                val comma = inner.indexOf(',')
+                val t = inner.substring(0, comma).trim()
+                val p = inner.substring(comma + 1).trim().trim('"', '\'', '/')
+                t to p
+            } else {
+                val t = contextField ?: ""
+                val p = inner.trim('"', '\'', '/')
+                t to p
+            }
+            return MarkdownRuleExpr.RegexMatch(target, pattern)
         }
 
         // Parentheses unwrap
         if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
-            return parse(trimmed.substring(1, trimmed.length - 1).trim())
+            return parse(trimmed.substring(1, trimmed.length - 1).trim(), contextField)
         }
 
         // Comparisons
-        return parseComparison(trimmed)
+        return parseComparison(trimmed, contextField)
     }
 
-    private fun parseComparison(expr: String): MarkdownRuleExpr {
+    private fun parseComparison(expr: String, contextField: String? = null): MarkdownRuleExpr {
+        // Cross-field length comparisons: length <= length(other)
+        val lenCompareRegex = Regex("""^length(?:\(([\w$.]+)\))?\s*(<=|>=|==|!=|<|>)\s*length(?:\(([\w$.]+)\))?$""", RegexOption.IGNORE_CASE)
+        val lenCompMatch = lenCompareRegex.matchEntire(expr)
+        if (lenCompMatch != null) {
+            val lhs = lenCompMatch.groupValues[1].ifEmpty { contextField ?: "length" }
+            val op = lenCompMatch.groupValues[2]
+            val rhs = lenCompMatch.groupValues[3].ifEmpty { contextField ?: "length" }
+            return MarkdownRuleExpr.LengthCompare(lhs, op, rhs)
+        }
+
+        // Numeric length comparisons: length < 3 or length(skills) < 2
+        val lenNumRegex = Regex("""^length(?:\(([\w$.]+)\))?\s*(<=|>=|==|!=|<|>)\s*(\d+)$""", RegexOption.IGNORE_CASE)
+        val lenNumMatch = lenNumRegex.matchEntire(expr)
+        if (lenNumMatch != null) {
+            val lhs = lenNumMatch.groupValues[1].ifEmpty { contextField ?: "length" }
+            val op = lenNumMatch.groupValues[2]
+            val count = lenNumMatch.groupValues[3].toInt()
+            return when (op) {
+                "<" -> MarkdownRuleExpr.CountLT(lhs, count)
+                "<=" -> MarkdownRuleExpr.CountLTE(lhs, count)
+                ">" -> MarkdownRuleExpr.CountGT(lhs, count)
+                ">=" -> MarkdownRuleExpr.CountGTE(lhs, count)
+                "==" -> MarkdownRuleExpr.CountEQ(lhs, count)
+                "!=" -> MarkdownRuleExpr.CountNEQ(lhs, count)
+                else -> MarkdownRuleExpr.CountEQ(lhs, count)
+            }
+        }
         // Cross-field equality: field == @other
         if (expr.contains("== @") || expr.contains("==@")) {
             val parts = expr.split(Regex("""==\s*@"""))

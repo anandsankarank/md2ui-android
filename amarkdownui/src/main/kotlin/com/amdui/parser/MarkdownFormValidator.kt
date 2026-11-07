@@ -21,6 +21,10 @@ object MarkdownFormValidator {
                         walk(block.trueChildren)
                         walk(block.elseChildren)
                     }
+                    is MarkdownBlockType.SwitchBlock -> {
+                        block.branches.forEach { walk(it.children) }
+                        walk(block.defaultChildren)
+                    }
                     is MarkdownBlockType.AccordionBlock -> walk(block.children)
                     is MarkdownBlockType.BlockquoteBlock -> walk(block.children)
                     is MarkdownBlockType.ListBlock -> block.items.forEach { walk(it.content) }

@@ -362,10 +362,10 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             val exprStr = parts[0].trim()
             val msgRaw = parts.subList(1, parts.size).joinToString("->").trim()
             val msg = cleanQuotedString(msgRaw)
-            val expr = com.amdui.parser.MarkdownRuleExprParser.parse(exprStr)
+            val expr = com.amdui.parser.MarkdownRuleExprParser.parse(exprStr, contextField)
             return com.amdui.entity.MarkdownInputValidationRule(failsIf = expr, errorMessage = msg)
         } else {
-            val expr = com.amdui.parser.MarkdownRuleExprParser.parse(trimmed)
+            val expr = com.amdui.parser.MarkdownRuleExprParser.parse(trimmed, contextField)
             return com.amdui.entity.MarkdownInputValidationRule(failsIf = expr, errorMessage = "Invalid input")
         }
     }

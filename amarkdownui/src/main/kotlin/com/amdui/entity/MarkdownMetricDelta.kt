@@ -66,13 +66,15 @@ data class MarkdownMetricDelta(
                 Polarity.Neutral -> "→"
             }
 
-            val period = modifiers.firstOrNull { it.startsWith("period=", ignoreCase = true) }
-                ?.substringAfter("period=")
-                ?.trim('"', '\'')
+            val period = Regex("""period\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^\s}]+))""", RegexOption.IGNORE_CASE)
+                .find(braceContent)?.let {
+                    it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+                }
 
-            val size = modifiers.firstOrNull { it.startsWith("size=", ignoreCase = true) }
-                ?.substringAfter("size=")
-                ?.trim('"', '\'')
+            val size = Regex("""size\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^\s}]+))""", RegexOption.IGNORE_CASE)
+                .find(braceContent)?.let {
+                    it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+                }
 
             val delta = MarkdownMetricDelta(
                 numeral = numeral,

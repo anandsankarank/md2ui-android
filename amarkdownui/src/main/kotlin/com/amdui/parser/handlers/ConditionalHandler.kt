@@ -11,7 +11,7 @@ import java.util.ArrayDeque
  * Line handler for ||| conditional and multi-state switch fences. Priority: 8.
  */
 class ConditionalHandler : MarkdownLineHandler, MarkdownFinalizableHandler, MarkdownResettableHandler {
-    override val priority: Int = 10
+    override val priority: Int = 6
 
     private sealed class ConditionalPhase {
         object TrueView : ConditionalPhase()

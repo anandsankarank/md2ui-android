@@ -33,7 +33,7 @@ class RuleDefinitionHandler : MarkdownLineHandler {
             rest to "Invalid $field"
         }
 
-        val expr = MarkdownRuleExprParser.parse(ruleStr)
+        val expr = MarkdownRuleExprParser.parse(ruleStr, field)
         val rule = MarkdownRule(
             field = field,
             expression = expr,

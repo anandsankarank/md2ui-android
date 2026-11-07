@@ -87,8 +87,19 @@ class AccordionHandler : MarkdownLineHandler, MarkdownResettableHandler, Markdow
             }
 
             val spec = trimmed.substring(3).trim()
-            val isOpen = spec.endsWith(" open", ignoreCase = true)
-            val cleanSpec = if (isOpen) spec.substring(0, spec.length - 5).trim() else spec
+            var isOpen = spec.endsWith(" open", ignoreCase = true)
+            var cleanSpec = if (isOpen) spec.substring(0, spec.length - 5).trim() else spec
+            var initialStyle = MarkdownAccordion.Style.Chevron
+            if (cleanSpec.contains('[') && cleanSpec.endsWith(']')) {
+                val openB = cleanSpec.indexOf('[')
+                val flag = cleanSpec.substring(openB + 1, cleanSpec.length - 1).trim().lowercase()
+                cleanSpec = cleanSpec.substring(0, openB).trim()
+                if (flag == "open") {
+                    isOpen = true
+                } else if (flag == "showmore") {
+                    initialStyle = MarkdownAccordion.Style.ShowMore
+                }
+            }
 
             val (id, title) = if (cleanSpec.contains(':')) {
                 val i = cleanSpec.substringBefore(':').trim()
@@ -102,6 +113,7 @@ class AccordionHandler : MarkdownLineHandler, MarkdownResettableHandler, Markdow
             currentItem = ActiveAccordion(
                 id = validId,
                 initiallyOpen = isOpen,
+                style = initialStyle,
                 title = title
             )
             return

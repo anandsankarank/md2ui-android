@@ -201,7 +201,7 @@ class LoopHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFina
                     val trimmed = node.line.trim()
                     if (trimmed.startsWith("|||") && trimmed.length > 3) {
                         val exprStr = trimmed.substring(3).trim()
-                        if (isLoopScopedExpression(exprStr)) {
+                        if (isLoopScopedExpression(exprStr, state)) {
                             val include = MarkdownRuleExprParser.parse(exprStr).evaluate(state)
                             val trueBranch = mutableListOf<TemplateNode>()
                             val falseBranch = mutableListOf<TemplateNode>()
@@ -291,9 +291,13 @@ class LoopHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFina
         return nodes
     }
 
-    private fun isLoopScopedExpression(expr: String): Boolean {
+    private fun isLoopScopedExpression(expr: String, state: Map<String, MarkdownVariable>): Boolean {
         val ast = MarkdownRuleExprParser.parse(expr)
         val fields = ast.referencedFields()
-        return fields.isNotEmpty() && fields.all { it in loopBuiltins }
+        if (fields.isEmpty()) return false
+        return fields.any { field ->
+            val clean = field.removePrefix("$").removePrefix("@")
+            field in loopBuiltins || clean in loopBuiltins || state.containsKey(field) || state.containsKey(clean) || state.keys.any { it.startsWith(clean) }
+        }
     }
 }
