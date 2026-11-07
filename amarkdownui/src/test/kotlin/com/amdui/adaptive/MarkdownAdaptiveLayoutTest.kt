@@ -143,3 +143,4 @@ class MarkdownAdaptiveLayoutTest {
         assertEquals(5, autoCols)
     }
 }
+

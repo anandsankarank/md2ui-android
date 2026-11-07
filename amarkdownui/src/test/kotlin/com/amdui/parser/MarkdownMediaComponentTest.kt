@@ -115,3 +115,4 @@ class MarkdownMediaComponentTest {
         assertEquals(MarkdownMediaKind.Embed, MarkdownMediaParser.detectKind("", "https://www.youtube.com/watch?v=123"))
     }
 }
+

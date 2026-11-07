@@ -132,3 +132,4 @@ class MarkdownActionTriggerParsingTest {
         assertEquals(MarkdownAction.Trigger.Dismiss, dismissTrig)
     }
 }
+

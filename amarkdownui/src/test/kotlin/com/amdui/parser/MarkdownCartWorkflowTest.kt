@@ -132,3 +132,4 @@ class MarkdownCartWorkflowTest {
         assertEquals(542.1775, MarkdownArithmeticEvaluator.evaluate("total", state) ?: 0.0, 0.001)
     }
 }
+

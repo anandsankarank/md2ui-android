@@ -292,3 +292,4 @@ class MarkdownRuleExprParserTest {
         assertEquals(3, fields.size)
     }
 }
+

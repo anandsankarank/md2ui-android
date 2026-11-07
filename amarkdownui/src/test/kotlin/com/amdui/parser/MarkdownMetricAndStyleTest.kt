@@ -134,3 +134,4 @@ class MarkdownMetricAndStyleTest {
         assertEquals(140, theme.dimensions.gridMinCellWidth.value.toInt())
     }
 }
+

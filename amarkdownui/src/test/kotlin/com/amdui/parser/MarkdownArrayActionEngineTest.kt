@@ -236,3 +236,4 @@ class MarkdownArrayActionEngineTest {
         assertNull(MarkdownArrayActionEngine.resolvePath("tasks[0].unknown", state))
     }
 }
+
