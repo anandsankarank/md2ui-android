@@ -27,7 +27,7 @@ class CommentHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownF
         val trimmed = line.trim()
         if (inBlockComment) return true
         if (trimmed.startsWith("<!--")) return true
-        if (trimmed.startsWith("//")) return true
+        if (trimmed.startsWith("//") && !trimmed.startsWith("///")) return true
         return false
     }
 
@@ -61,7 +61,7 @@ class CommentHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownF
             }
         }
 
-        if (trimmed.startsWith("//")) {
+        if (trimmed.startsWith("//") && !trimmed.startsWith("///")) {
             return
         }
     }

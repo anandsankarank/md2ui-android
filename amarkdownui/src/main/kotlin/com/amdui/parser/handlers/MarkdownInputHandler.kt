@@ -13,7 +13,7 @@ import kotlin.math.abs
  * Handles interactive form inputs (`??? id: text ... ???` and single-line shorthand `??? widget "Label" group:name`). Priority: 5.
  */
 class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler {
-    override val priority: Int = 6
+    override val priority: Int = 8
 
     private var inInputBlock = false
     private var inputId = ""

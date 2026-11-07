@@ -12,7 +12,7 @@ import com.amdui.parser.MarkdownResettableHandler
  * Conforms 1:1 to AMDUI specification and Swift/Web two-zone implementations.
  */
 class AccordionHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler {
-    override val priority: Int = 7
+    override val priority: Int = 9
 
     private enum class ItemPhase {
         PROPERTIES,

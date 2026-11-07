@@ -4,6 +4,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -14,6 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -32,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.amdui.adaptive.AdaptiveVerticalLayout
 import com.amdui.entity.MarkdownAction
 import com.amdui.entity.MarkdownBlockType
@@ -39,7 +43,9 @@ import com.amdui.entity.MarkdownVariable
 import com.amdui.parser.MarkdownSAXParser
 import com.amdui.parser.MarkdownUIAccumulator
 import com.amdui.style.LocalIsDarkBackground
+import com.amdui.style.LocalMarkdownBlockStyles
 import com.amdui.style.LocalMarkdownTheme
+import com.amdui.style.MarkdownBlockContent
 import com.amdui.style.MarkdownTheme
 import com.amdui.style.MarkdownThemeProvider
 import com.amdui.ui.MarkdownBlockView
@@ -84,6 +90,7 @@ fun MarkdownView(
     modifier: Modifier = Modifier,
     state: MutableState<Map<String, MarkdownVariable>>? = null,
     theme: MarkdownTheme? = null,
+    blockStyles: Map<String, MarkdownBlockContent> = emptyMap(),
     onAction: ((MarkdownAction) -> Unit)? = null
 ) {
     val internalState = remember { mutableStateOf<Map<String, MarkdownVariable>>(emptyMap()) }
@@ -108,7 +115,8 @@ fun MarkdownView(
         ParsedMarkdownResult(
             blocks = accumulator.getResult(),
             initialVariables = parser.variables,
-            panelDefinitions = parser.panelDefinitions.toMap()
+            panelDefinitions = parser.panelDefinitions.toMap(),
+            rules = parser.rules.toList()
         )
     }
 
@@ -119,6 +127,7 @@ fun MarkdownView(
 
     var activeSheetPanel by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
     var activeAlertDialog by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
+    var activePagePanel by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
 
     val internalOnAction: (MarkdownAction) -> Unit = { action ->
         val openPanel = MarkdownAction.Trigger.findOpenPanel(action.trigger)
@@ -127,6 +136,7 @@ fun MarkdownView(
             if (panel != null) {
                 when (panel.displayMode.lowercase()) {
                     "alert" -> activeAlertDialog = panel
+                    "page" -> activePagePanel = panel
                     else -> activeSheetPanel = panel
                 }
             }
@@ -134,6 +144,7 @@ fun MarkdownView(
         if (MarkdownAction.Trigger.isDismiss(action.trigger)) {
             activeSheetPanel = null
             activeAlertDialog = null
+            activePagePanel = null
         }
         if (activeAlertDialog != null) {
             activeAlertDialog = null
@@ -242,6 +253,7 @@ fun MarkdownView(
                             markdown = currentSheet.rawMarkdown,
                             state = effectiveState,
                             theme = theme,
+                            blockStyles = blockStyles,
                             onAction = internalOnAction
                         )
                     }
@@ -274,6 +286,7 @@ fun MarkdownView(
                             markdown = currentDialog.rawMarkdown,
                             state = effectiveState,
                             theme = theme,
+                            blockStyles = blockStyles,
                             onAction = internalOnAction
                         )
                     }
@@ -283,6 +296,66 @@ fun MarkdownView(
                 titleContentColor = if (isDark) Color.White else Color(0xFF111827),
                 textContentColor = if (isDark) Color.White else Color(0xFF111827)
             )
+        }
+
+        if (activePagePanel != null) {
+            val currentPage = activePagePanel!!
+            val isDark = LocalIsDarkBackground.current
+
+            Dialog(
+                onDismissRequest = { activePagePanel = null },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = if (isDark) Color(0xFF1F2937) else Color.White
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = currentPage.title.ifEmpty { "Details" },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isDark) Color.White else Color(0xFF111827)
+                            )
+                            TextButton(onClick = { activePagePanel = null }) {
+                                Text(
+                                    text = "Close",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = theme?.colors?.primary ?: activeTheme.colors.primary
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            color = if (isDark) Color(0xFF374151) else Color(0xFFE5E7EB),
+                            thickness = 0.5.dp
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState())
+                                .padding(20.dp)
+                        ) {
+                            MarkdownView(
+                                markdown = currentPage.rawMarkdown,
+                                state = effectiveState,
+                                theme = theme,
+                                blockStyles = blockStyles,
+                                onAction = internalOnAction
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -297,8 +370,10 @@ fun MarkdownView(
     CompositionLocalProvider(
         LocalIsDarkBackground provides isDarkBackground,
         LocalMarkdownPanels provides allPanels,
+        LocalMarkdownBlockStyles provides (LocalMarkdownBlockStyles.current + blockStyles),
         com.amdui.ui.LocalInputErrors provides inputErrors,
-        com.amdui.ui.LocalDocumentInputs provides documentInputs
+        com.amdui.ui.LocalDocumentInputs provides documentInputs,
+        com.amdui.ui.LocalDocumentRules provides parsedData.rules
     ) {
 
         if (theme != null) {
@@ -314,6 +389,7 @@ fun MarkdownView(
 private data class ParsedMarkdownResult(
     val blocks: List<MarkdownBlockType>,
     val initialVariables: Map<String, MarkdownVariable>,
-    val panelDefinitions: Map<String, MarkdownSAXParser.PanelData> = emptyMap()
+    val panelDefinitions: Map<String, MarkdownSAXParser.PanelData> = emptyMap(),
+    val rules: List<com.amdui.entity.MarkdownRule> = emptyList()
 )
 

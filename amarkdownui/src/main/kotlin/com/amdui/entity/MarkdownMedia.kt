@@ -122,46 +122,41 @@ object MarkdownMediaParser {
     }
 
     fun parseAttributes(text: String): Map<String, String> {
+        var cleanText = text.trim()
+        if ((cleanText.startsWith("(") && cleanText.endsWith(")")) || (cleanText.startsWith("{") && cleanText.endsWith("}"))) {
+            cleanText = cleanText.substring(1, cleanText.length - 1).trim()
+        }
         val result = mutableMapOf<String, String>()
-        val tokens = mutableListOf<String>()
-        val current = StringBuilder()
-        var inQuotes = false
-        var quoteChar = '"'
 
-        for (ch in text) {
-            if (ch == '"' || ch == '\'') {
-                if (inQuotes && ch == quoteChar) {
-                    inQuotes = false
-                } else if (!inQuotes) {
-                    inQuotes = true
-                    quoteChar = ch
-                }
-                current.append(ch)
-            } else if ((ch == ' ' || ch == '\t' || ch == '\n') && !inQuotes) {
-                if (current.isNotEmpty()) {
-                    tokens.add(current.toString())
-                    current.clear()
-                }
-            } else {
-                current.append(ch)
+        // 1. Match key: "value", key: 'value', or key: value
+        val attrRegex = Regex("""([\w-]+)\s*:\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))""")
+        for (match in attrRegex.findAll(cleanText)) {
+            val key = match.groupValues[1].lowercase()
+            val v1 = match.groupValues[2]
+            val v2 = match.groupValues[3]
+            val v3 = match.groupValues[4]
+            val value = when {
+                match.value.contains("\"") -> v1
+                match.value.contains("'") -> v2
+                else -> v3
             }
-        }
-        if (current.isNotEmpty()) {
-            tokens.add(current.toString())
+            result[key] = value.trim()
         }
 
-        for (token in tokens) {
-            if (token.startsWith("http://") || token.startsWith("https://") || token.startsWith("/")) {
-                result["src"] = cleanQuotes(token)
-                continue
-            }
-            val delimIdx = token.indexOf(':')
-            if (delimIdx != -1) {
-                val key = token.substring(0, delimIdx).trim().lowercase()
-                val value = token.substring(delimIdx + 1).trim()
-                result[key] = cleanQuotes(value)
-            } else {
-                result[token.lowercase()] = "true"
+        // 2. Also match standalone URLs or boolean flags
+        val stripped = attrRegex.replace(cleanText, " ").trim()
+        if (stripped.isNotEmpty()) {
+            val tokens = stripped.split(Regex("""\s+""")).filter { it.isNotEmpty() }
+            for (rawToken in tokens) {
+                val token = cleanQuotes(rawToken.trim().trim('(', ')', '{', '}'))
+                if (token.isEmpty()) continue
+                if (token.startsWith("http://") || token.startsWith("https://") || token.startsWith("/")) {
+                    if (!result.containsKey("src") && !result.containsKey("url")) {
+                        result["src"] = token
+                    }
+                } else if (token.lowercase() in setOf("autoplay", "loop", "muted", "controls")) {
+                    result[token.lowercase()] = "true"
+                }
             }
         }
         return result

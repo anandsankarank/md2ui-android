@@ -66,6 +66,37 @@ fun MarkdownBlockView(
     state: MutableState<Map<String, MarkdownVariable>>? = null,
     onAction: ((MarkdownAction) -> Unit)? = null
 ) {
+    val customStyles = com.amdui.style.LocalMarkdownBlockStyles.current
+    val customStyleName = when (block) {
+        is MarkdownBlockType.GroupBlock -> {
+            (block.style as? MarkdownGroup.Style.Custom)?.name ?: block.attributes["style"]
+        }
+        is MarkdownBlockType.ActionBlock -> {
+            (block.action.style as? MarkdownAction.Style.Custom)?.name
+        }
+        else -> null
+    }?.lowercase()
+
+    if (customStyleName != null && customStyles.containsKey(customStyleName)) {
+        val override = customStyles[customStyleName]
+        if (override != null) {
+            override(com.amdui.style.MarkdownBlockConfiguration(block) {
+                DefaultMarkdownBlockView(block, modifier, state, onAction)
+            })
+            return
+        }
+    }
+
+    DefaultMarkdownBlockView(block, modifier, state, onAction)
+}
+
+@Composable
+fun DefaultMarkdownBlockView(
+    block: MarkdownBlockType,
+    modifier: Modifier = Modifier,
+    state: MutableState<Map<String, MarkdownVariable>>? = null,
+    onAction: ((MarkdownAction) -> Unit)? = null
+) {
     val theme = LocalMarkdownTheme.current
     val variables = state?.value ?: emptyMap()
 
@@ -266,16 +297,27 @@ fun MarkdownBlockView(
 
             Column(modifier = modifier) {
                 for ((idx, item) in items.withIndex()) {
+                    val count = items.size
                     val loopVariables = variables.toMutableMap()
                     loopVariables[block.alias] = item
                     val flattened = item.flatten(block.alias)
                     loopVariables.putAll(flattened)
                     loopVariables["${block.alias}_index"] = MarkdownVariable.NumberVal(idx.toDouble())
+                    loopVariables["\$index"] = MarkdownVariable.NumberVal(idx.toDouble())
+                    loopVariables["\$count"] = MarkdownVariable.NumberVal(count.toDouble())
+                    loopVariables["\$loop.index"] = MarkdownVariable.NumberVal(idx.toDouble())
+                    loopVariables["\$loop.index1"] = MarkdownVariable.NumberVal((idx + 1).toDouble())
+                    loopVariables["\$loop.count"] = MarkdownVariable.NumberVal(count.toDouble())
+                    loopVariables["\$loop.isFirst"] = MarkdownVariable.BoolVal(idx == 0)
+                    loopVariables["\$loop.isLast"] = MarkdownVariable.BoolVal(idx == count - 1)
+                    loopVariables["\$loop.isEven"] = MarkdownVariable.BoolVal(idx % 2 == 0)
+                    loopVariables["\$loop.isOdd"] = MarkdownVariable.BoolVal(idx % 2 != 0)
 
                     // Scoped state copy for iteration
-                    val scopedState = androidx.compose.runtime.remember(item) {
+                    val scopedState = androidx.compose.runtime.remember(item, idx, count, variables) {
                         androidx.compose.runtime.mutableStateOf(loopVariables.toMap())
                     }
+                    scopedState.value = loopVariables.toMap()
 
                     for (child in block.templateChildren) {
                         MarkdownBlockView(child, state = scopedState, onAction = onAction)
@@ -678,16 +720,27 @@ private fun RenderGroupChildren(
         if (child is MarkdownBlockType.LoopBlock) {
             val listVar = variables[child.dataset]
             val items = (listVar as? MarkdownVariable.ArrayVal)?.items ?: emptyList()
+            val count = items.size
             for ((idx, item) in items.withIndex()) {
                 val loopVariables = variables.toMutableMap()
                 loopVariables[child.alias] = item
                 val flattened = item.flatten(child.alias)
                 loopVariables.putAll(flattened)
                 loopVariables["${child.alias}_index"] = MarkdownVariable.NumberVal(idx.toDouble())
+                loopVariables["\$index"] = MarkdownVariable.NumberVal(idx.toDouble())
+                loopVariables["\$count"] = MarkdownVariable.NumberVal(count.toDouble())
+                loopVariables["\$loop.index"] = MarkdownVariable.NumberVal(idx.toDouble())
+                loopVariables["\$loop.index1"] = MarkdownVariable.NumberVal((idx + 1).toDouble())
+                loopVariables["\$loop.count"] = MarkdownVariable.NumberVal(count.toDouble())
+                loopVariables["\$loop.isFirst"] = MarkdownVariable.BoolVal(idx == 0)
+                loopVariables["\$loop.isLast"] = MarkdownVariable.BoolVal(idx == count - 1)
+                loopVariables["\$loop.isEven"] = MarkdownVariable.BoolVal(idx % 2 == 0)
+                loopVariables["\$loop.isOdd"] = MarkdownVariable.BoolVal(idx % 2 != 0)
 
-                val scopedState = androidx.compose.runtime.remember(item) {
+                val scopedState = androidx.compose.runtime.remember(item, idx, count, variables) {
                     androidx.compose.runtime.mutableStateOf(loopVariables.toMap())
                 }
+                scopedState.value = loopVariables.toMap()
                 for (templateChild in child.templateChildren) {
                     MarkdownBlockView(templateChild, state = scopedState, onAction = onAction)
                 }

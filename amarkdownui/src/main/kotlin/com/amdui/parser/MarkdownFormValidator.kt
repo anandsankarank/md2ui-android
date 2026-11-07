@@ -36,7 +36,8 @@ object MarkdownFormValidator {
     fun validate(
         variables: List<String>,
         values: Map<String, MarkdownVariable>,
-        allInputs: List<MarkdownInput>
+        allInputs: List<MarkdownInput>,
+        documentRules: List<com.amdui.entity.MarkdownRule> = emptyList()
     ): Map<String, String> {
         val targetInputs = if (variables.isEmpty()) {
             allInputs
@@ -56,7 +57,28 @@ object MarkdownFormValidator {
                     break
                 }
             }
+
+            if (!errors.containsKey(errKey)) {
+                for (docRule in documentRules) {
+                    if (docRule.field == input.id || docRule.field == input.inputId) {
+                        if (docRule.expression?.evaluate(values) == true) {
+                            errors[errKey] = docRule.errorMessage
+                            break
+                        }
+                    }
+                }
+            }
         }
+
+        for (docRule in documentRules) {
+            val field = docRule.field
+            if (errors.containsKey(field)) continue
+            if (variables.isNotEmpty() && !variables.contains(field)) continue
+            if (docRule.expression?.evaluate(values) == true) {
+                errors[field] = docRule.errorMessage
+            }
+        }
+
         return errors
     }
 }

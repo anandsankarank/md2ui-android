@@ -5,10 +5,10 @@ import com.amdui.parser.MarkdownLineHandler
 import com.amdui.parser.MarkdownParserContext
 
 /**
- * Handles fenced code blocks (```code```). Priority: 9.
+ * Handles fenced code blocks (```code```). Priority: 1 (shields code blocks from directives).
  */
 class CodeBlockHandler : MarkdownLineHandler {
-    override val priority: Int = 10
+    override val priority: Int = 2
 
     private var inCodeBlock = false
     private var language: String? = null

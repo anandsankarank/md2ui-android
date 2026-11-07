@@ -9,7 +9,7 @@ import com.amdui.parser.MarkdownParserContext
  * Handles multi-line action button blocks (`!!! button ... !!!`). Priority: 8.
  */
 class ActionHandler : MarkdownLineHandler {
-    override val priority: Int = 9
+    override val priority: Int = 11
 
     private var inActionBlock = false
     private var inBody = false

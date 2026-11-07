@@ -22,11 +22,13 @@ class TableRowHandler : MarkdownLineHandler, MarkdownImplicitCloseHandler {
     }
 
     override fun handle(line: String, context: MarkdownParserContext) {
-        val cells = line.trim()
-            .split('|')
-            .drop(1)
-            .dropLast(1)
-            .map { it.trim() }
+        val trimmed = line.trim()
+        val allCells = splitCells(trimmed)
+        val cells = if (allCells.size >= 2 && trimmed.startsWith("|") && trimmed.endsWith("|")) {
+            allCells.drop(1).dropLast(1)
+        } else {
+            allCells
+        }
 
         if (!inTable) {
             inTable = true
@@ -72,5 +74,81 @@ class TableRowHandler : MarkdownLineHandler, MarkdownImplicitCloseHandler {
         headerProcessed = false
         activeTableTag = null
         pendingHeaders = emptyList()
+    }
+
+    companion object {
+        fun splitCells(rowStr: String): List<String> {
+            val cells = mutableListOf<String>()
+            var current = StringBuilder()
+            var inCode = false
+            var codeTickCount = 0
+            var escaped = false
+            var braceDepth = 0
+
+            var i = 0
+            while (i < rowStr.length) {
+                val ch = rowStr[i]
+
+                if (escaped) {
+                    current.append(if (ch == '|') '|' else "\\$ch")
+                    escaped = false
+                    i++
+                    continue
+                }
+
+                if (ch == '\\') {
+                    escaped = true
+                    i++
+                    continue
+                }
+
+                // Track interpolation braces {{ ... }}
+                if (!inCode && ch == '{' && i + 1 < rowStr.length && rowStr[i + 1] == '{') {
+                    braceDepth++
+                    current.append("{{")
+                    i += 2
+                    continue
+                }
+                if (!inCode && ch == '}' && i + 1 < rowStr.length && rowStr[i + 1] == '}' && braceDepth > 0) {
+                    braceDepth--
+                    current.append("}}")
+                    i += 2
+                    continue
+                }
+
+                // Track code ticks
+                if (braceDepth == 0 && ch == '`') {
+                    var count = 1
+                    while (i + count < rowStr.length && rowStr[i + count] == '`') {
+                        count++
+                    }
+                    for (k in 0 until count) current.append('`')
+                    if (!inCode) {
+                        inCode = true
+                        codeTickCount = count
+                    } else if (codeTickCount == count) {
+                        inCode = false
+                        codeTickCount = 0
+                    }
+                    i += count
+                    continue
+                }
+
+                // Delimiter pipe
+                if (ch == '|' && !inCode && braceDepth == 0) {
+                    cells.add(current.toString().trim())
+                    current = StringBuilder()
+                    i++
+                    continue
+                }
+
+                current.append(ch)
+                i++
+            }
+
+            if (escaped) current.append('\\')
+            cells.add(current.toString().trim())
+            return cells
+        }
     }
 }

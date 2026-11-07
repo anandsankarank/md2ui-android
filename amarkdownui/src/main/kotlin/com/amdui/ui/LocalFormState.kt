@@ -18,3 +18,10 @@ val LocalInputErrors = compositionLocalOf<MutableState<Map<String, String>>> {
 val LocalDocumentInputs = compositionLocalOf<List<MarkdownInput>> {
     emptyList()
 }
+
+/**
+ * CompositionLocal holding all parsed document validation rules (///).
+ */
+val LocalDocumentRules = compositionLocalOf<List<com.amdui.entity.MarkdownRule>> {
+    emptyList()
+}

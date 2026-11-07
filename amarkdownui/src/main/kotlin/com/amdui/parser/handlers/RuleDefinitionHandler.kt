@@ -9,7 +9,7 @@ import com.amdui.parser.MarkdownRuleExprParser
  * Handles declarative validation rules (`/// field: rule -> "error"`). Priority: 4.
  */
 class RuleDefinitionHandler : MarkdownLineHandler {
-    override val priority: Int = 4
+    override val priority: Int = 5
 
     override fun claims(line: String, context: MarkdownParserContext): Boolean {
         val trimmed = line.trim()

@@ -16,7 +16,7 @@ import java.util.ArrayDeque
  * and optional `---` separators.
  */
 class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler, MarkdownImplicitCloseHandler {
-    override val priority: Int = 5
+    override val priority: Int = 7
 
     data class GroupFrame(
         var layout: MarkdownGroup.Layout,

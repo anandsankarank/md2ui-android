@@ -10,7 +10,7 @@ import org.json.JSONObject
  * Handles pre-parsed structured data declarations (`@dataset([ ... ])`). Priority: 3.
  */
 class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResettableHandler, com.amdui.parser.MarkdownFinalizableHandler {
-    override val priority: Int = 3
+    override val priority: Int = 4
 
     private var inMultiLine = false
     private var variableKey = ""

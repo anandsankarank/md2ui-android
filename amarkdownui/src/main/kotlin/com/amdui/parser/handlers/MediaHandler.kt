@@ -12,7 +12,7 @@ import com.amdui.parser.MarkdownResettableHandler
  * Handles media containers: `::: video`, `::: audio`, `::: embed` (Priority 4).
  */
 class MediaHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler {
-    override val priority: Int = 4
+    override val priority: Int = 6
 
     private var inMediaBlock = false
     private var currentKind: MarkdownMediaKind? = null

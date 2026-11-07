@@ -68,6 +68,8 @@ fun isKnownInterpolationFormat(str: String): Boolean {
         "relativetime", "relative", "countdown"
     )
     if (known.contains(lower)) return true
+    if (lower.startsWith("currency:")) return true
+    if (lower.startsWith("date:")) return true
     if (str.contains('#')) return true
     return false
 }
@@ -90,19 +92,26 @@ fun parseInterpolationSegments(segments: List<String>): Triple<String, String?, 
 fun applyFormat(format: String, value: String, numVal: Double?, variable: MarkdownVariable?): String {
     val fmt = format.trim().lowercase()
     return when {
-        fmt == "currency" -> {
+        fmt.startsWith("currency") -> {
+            val symbol = if (format.contains(':')) format.substringAfter(':').trim() else "$"
             val n = numVal ?: (if (variable is MarkdownVariable.NumberVal) variable.value else value.toDoubleOrNull())
             if (n != null) {
-                java.text.DecimalFormat("$#,##0.00").format(n)
+                val symbols = java.text.DecimalFormatSymbols(java.util.Locale.US)
+                val df = java.text.DecimalFormat("#,##0.00", symbols)
+                "$symbol${df.format(n)}"
             } else {
                 value
             }
         }
+        fmt == "phone" -> {
+            applyMaskPattern("(###) ###-####", value)
+        }
         fmt == "number" || fmt == "decimal" -> {
             val n = numVal ?: (if (variable is MarkdownVariable.NumberVal) variable.value else value.toDoubleOrNull())
             if (n != null) {
-                if (n % 1.0 == 0.0) java.text.DecimalFormat("#,##0").format(n)
-                else java.text.DecimalFormat("#,##0.##").format(n)
+                val symbols = java.text.DecimalFormatSymbols(java.util.Locale.US)
+                if (n % 1.0 == 0.0) java.text.DecimalFormat("#,##0", symbols).format(n)
+                else java.text.DecimalFormat("#,##0.##", symbols).format(n)
             } else {
                 value
             }
@@ -119,8 +128,129 @@ fun applyFormat(format: String, value: String, numVal: Double?, variable: Markdo
         fmt == "uppercase" -> value.uppercase()
         fmt == "lowercase" -> value.lowercase()
         fmt == "capitalize" -> value.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.US) else it.toString() }
+        fmt == "list" -> {
+            if (variable is MarkdownVariable.ArrayVal) {
+                variable.items.joinToString(", ") { it.asString() }
+            } else {
+                value
+            }
+        }
+        fmt.startsWith("date") -> {
+            val pattern = when {
+                fmt == "date-short" -> "M/d/yy"
+                fmt == "date-long" -> "MMMM d, yyyy"
+                fmt == "date-time" -> "yyyy-MM-dd HH:mm"
+                format.contains(':') -> format.substringAfter(':').trim()
+                else -> "yyyy-MM-dd"
+            }
+            val ts: Long? = when (variable) {
+                is MarkdownVariable.DateVal -> variable.timestampMs
+                is MarkdownVariable.NumberVal -> variable.value.toLong()
+                else -> {
+                    MarkdownVariable.parseDate(value)?.time ?: value.toLongOrNull()
+                }
+            }
+            if (ts != null) {
+                val sdf = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
+                sdf.format(java.util.Date(ts))
+            } else {
+                value
+            }
+        }
+        fmt == "relativetime" || fmt == "relative" -> {
+            val ts: Long? = when (variable) {
+                is MarkdownVariable.DateVal -> variable.timestampMs
+                is MarkdownVariable.NumberVal -> {
+                    val n = variable.value
+                    if (n > 1_000_000_000_000.0) n.toLong()
+                    else if (n > 1_000_000_000.0) (n * 1000).toLong()
+                    else System.currentTimeMillis() + (n * 1000).toLong()
+                }
+                else -> {
+                    MarkdownVariable.parseDate(value)?.time ?: value.toDoubleOrNull()?.let { n ->
+                        if (n > 1_000_000_000_000.0) n.toLong()
+                        else if (n > 1_000_000_000.0) (n * 1000).toLong()
+                        else System.currentTimeMillis() + (n * 1000).toLong()
+                    }
+                }
+            }
+            if (ts != null) {
+                val now = System.currentTimeMillis()
+                val diffMs = now - ts
+                val diffSec = diffMs / 1000
+                when {
+                    diffSec < 60 -> "${kotlin.math.max(1, diffSec)}s ago"
+                    diffSec < 3600 -> "${diffSec / 60}m ago"
+                    diffSec < 86400 -> "${diffSec / 3600}h ago"
+                    else -> "${diffSec / 86400}d ago"
+                }
+            } else {
+                value
+            }
+        }
+        fmt == "countdown" -> {
+            val targetTs: Long? = when (variable) {
+                is MarkdownVariable.DateVal -> variable.timestampMs
+                is MarkdownVariable.NumberVal -> {
+                    val n = variable.value
+                    if (n > 1_000_000_000_000.0) n.toLong()
+                    else if (n > 1_000_000_000.0) (n * 1000).toLong()
+                    else System.currentTimeMillis() + (n * 1000).toLong()
+                }
+                else -> {
+                    MarkdownVariable.parseDate(value)?.time ?: value.toDoubleOrNull()?.let { n ->
+                        if (n > 1_000_000_000_000.0) n.toLong()
+                        else if (n > 1_000_000_000.0) (n * 1000).toLong()
+                        else System.currentTimeMillis() + (n * 1000).toLong()
+                    }
+                }
+            }
+            if (targetTs != null) {
+                val now = System.currentTimeMillis()
+                val diffMs = targetTs - now
+                if (diffMs <= 0) {
+                    "00:00"
+                } else {
+                    val totalSec = diffMs / 1000
+                    val hours = totalSec / 3600
+                    val minutes = (totalSec % 3600) / 60
+                    val seconds = totalSec % 60
+                    if (hours > 0) {
+                        String.format(java.util.Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+                    } else {
+                        String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+                    }
+                }
+            } else {
+                value
+            }
+        }
+        fmt.contains('#') -> {
+            applyMaskPattern(format, value)
+        }
         else -> value
     }
+}
+
+private fun applyMaskPattern(mask: String, value: String): String {
+    val digits = value.filter { it.isDigit() }
+    val sb = StringBuilder()
+    var digitIndex = 0
+    for (ch in mask) {
+        if (ch == '#') {
+            if (digitIndex < digits.length) {
+                sb.append(digits[digitIndex])
+                digitIndex++
+            } else {
+                break
+            }
+        } else {
+            sb.append(ch)
+        }
+    }
+    return sb.toString()
 }
 
 /**

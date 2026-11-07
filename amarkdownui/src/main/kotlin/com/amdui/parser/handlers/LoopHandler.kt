@@ -14,7 +14,7 @@ import com.amdui.ui.resolveInterpolation
  * 1:1 architecture with Swift LoopHandler.
  */
 class LoopHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler {
-    override val priority: Int = 2
+    override val priority: Int = 3
 
     private var activeDataKey: String? = null
     private var activeAlias: String? = null
@@ -162,6 +162,9 @@ class LoopHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFina
         state["\$loop.isLast"]  = MarkdownVariable.BoolVal(isLast)
         state["\$loop.isEven"]  = MarkdownVariable.BoolVal(index % 2 == 0)
         state["\$loop.isOdd"]   = MarkdownVariable.BoolVal(index % 2 != 0)
+
+        state["\$index"] = state["\$loop.index"]!!
+        state["\$count"] = state["\$loop.count"]!!
 
         state["loop.index"]   = state["\$loop.index"]!!
         state["loop.index1"]  = state["\$loop.index1"]!!

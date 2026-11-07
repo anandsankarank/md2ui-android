@@ -73,6 +73,7 @@ fun MarkdownActionView(
 
     val inputErrors = LocalInputErrors.current
     val documentInputs = LocalDocumentInputs.current
+    val documentRules = LocalDocumentRules.current
 
     val handleClick: () -> Unit = {
         var shouldProceed = true
@@ -92,7 +93,8 @@ fun MarkdownActionView(
                         val errors = com.amdui.parser.MarkdownFormValidator.validate(
                             variables = trigger.arguments,
                             values = current,
-                            allInputs = documentInputs
+                            allInputs = documentInputs,
+                            documentRules = documentRules
                         )
                         if (errors.isNotEmpty()) {
                             inputErrors.value = errors
