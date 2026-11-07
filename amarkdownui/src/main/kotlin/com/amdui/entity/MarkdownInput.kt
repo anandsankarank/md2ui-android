@@ -50,7 +50,10 @@ data class MarkdownInput(
         DatePicker,
         SingleSelection,
         Selections,
-        TextArea;
+        TextArea,
+        Segmented,
+        Progress,
+        SearchablePicker;
 
         companion object {
             fun fromString(str: String): InputType = when (str.trim().lowercase()) {
@@ -63,6 +66,9 @@ data class MarkdownInput(
                 "singleselection", "radio" -> SingleSelection
                 "selections", "checkbox", "multi" -> Selections
                 "textarea", "multiline" -> TextArea
+                "segmented" -> Segmented
+                "progress" -> Progress
+                "searchablepicker", "searchable", "picker", "select" -> SearchablePicker
                 else -> Text
             }
         }

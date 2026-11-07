@@ -20,6 +20,7 @@ interface MarkdownParserContext {
     fun addRule(rule: MarkdownRule)
 
     fun registerPanelDefinition(id: String, rawContent: String, title: String, displayMode: String)
+    fun registerFootnoteDefinition(id: String, text: String)
     fun closeImplicitBlocks(excluding: MarkdownLineHandler? = null)
     fun processLine(line: String)
 }

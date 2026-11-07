@@ -116,7 +116,8 @@ fun MarkdownView(
             blocks = accumulator.getResult(),
             initialVariables = parser.variables,
             panelDefinitions = parser.panelDefinitions.toMap(),
-            rules = parser.rules.toList()
+            rules = parser.rules.toList(),
+            footnoteDefinitions = parser.footnoteDefinitions.toMap()
         )
     }
 
@@ -128,6 +129,8 @@ fun MarkdownView(
     var activeSheetPanel by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
     var activeAlertDialog by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
     var activePagePanel by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
+    var activeActionSheetPanel by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
+    var activeFootnote by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val internalOnAction: (MarkdownAction) -> Unit = { action ->
         val openPanel = MarkdownAction.Trigger.findOpenPanel(action.trigger)
@@ -137,6 +140,7 @@ fun MarkdownView(
                 when (panel.displayMode.lowercase()) {
                     "alert" -> activeAlertDialog = panel
                     "page" -> activePagePanel = panel
+                    "actionsheet", "action-sheet" -> activeActionSheetPanel = panel
                     else -> activeSheetPanel = panel
                 }
             }
@@ -145,6 +149,8 @@ fun MarkdownView(
             activeSheetPanel = null
             activeAlertDialog = null
             activePagePanel = null
+            activeActionSheetPanel = null
+            activeFootnote = null
         }
         if (activeAlertDialog != null) {
             activeAlertDialog = null
@@ -196,6 +202,41 @@ fun MarkdownView(
                     state = effectiveState,
                     onAction = internalOnAction
                 )
+            }
+
+            // Footnote definitions footer section
+            if (parsedData.footnoteDefinitions.isNotEmpty()) {
+                val isDark = LocalIsDarkBackground.current
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = activeTheme.dimensions.contentSpacing),
+                    color = if (isDark) Color(0xFF374151) else Color(0xFFE5E7EB),
+                    thickness = 0.5.dp
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                ) {
+                    for ((id, text) in parsedData.footnoteDefinitions) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "[$id] ",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = activeTheme.colors.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            com.amdui.ui.MarkdownTextView(
+                                text = text,
+                                variables = effectiveState.value,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -357,6 +398,119 @@ fun MarkdownView(
                 }
             }
         }
+
+        // ActionSheet confirmationDialog modal
+        if (activeActionSheetPanel != null) {
+            val currentActionSheet = activeActionSheetPanel!!
+            val isDark = LocalIsDarkBackground.current
+            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+            ModalBottomSheet(
+                onDismissRequest = { activeActionSheetPanel = null },
+                sheetState = sheetState,
+                containerColor = if (isDark) Color(0xFF1F2937) else Color.White,
+                contentColor = if (isDark) Color.White else Color(0xFF111827),
+                dragHandle = { BottomSheetDefaults.DragHandle() }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (currentActionSheet.title.isNotEmpty()) {
+                        Text(
+                            text = currentActionSheet.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color.White else Color(0xFF111827)
+                        )
+                    }
+
+                    // Render inner actions or content
+                    MarkdownView(
+                        markdown = currentActionSheet.rawMarkdown,
+                        state = effectiveState,
+                        theme = theme,
+                        blockStyles = blockStyles,
+                        onAction = { action ->
+                            activeActionSheetPanel = null
+                            internalOnAction(action)
+                        }
+                    )
+
+                    HorizontalDivider(
+                        color = if (isDark) Color(0xFF374151) else Color(0xFFE5E7EB),
+                        thickness = 0.5.dp
+                    )
+
+                    TextButton(
+                        onClick = { activeActionSheetPanel = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isDark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Interactive Footnote bottom sheet popover
+        if (activeFootnote != null) {
+            val (fnId, fnText) = activeFootnote!!
+            val isDark = LocalIsDarkBackground.current
+            val fnSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+            ModalBottomSheet(
+                onDismissRequest = { activeFootnote = null },
+                sheetState = fnSheetState,
+                containerColor = if (isDark) Color(0xFF1F2937) else Color.White,
+                contentColor = if (isDark) Color.White else Color(0xFF111827),
+                dragHandle = { BottomSheetDefaults.DragHandle() }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(bottom = 24.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Footnote [$fnId]",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color.White else Color(0xFF111827)
+                        )
+                        TextButton(onClick = { activeFootnote = null }) {
+                            Text(
+                                text = "Done",
+                                fontWeight = FontWeight.SemiBold,
+                                color = theme?.colors?.primary ?: activeTheme.colors.primary
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = if (isDark) Color(0xFF374151) else Color(0xFFE5E7EB),
+                        thickness = 0.5.dp
+                    )
+                    com.amdui.ui.MarkdownTextView(
+                        text = fnText.ifEmpty { "No definition provided." },
+                        variables = effectiveState.value,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
     }
 
     val inputErrors = remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -373,7 +527,12 @@ fun MarkdownView(
         LocalMarkdownBlockStyles provides (LocalMarkdownBlockStyles.current + blockStyles),
         com.amdui.ui.LocalInputErrors provides inputErrors,
         com.amdui.ui.LocalDocumentInputs provides documentInputs,
-        com.amdui.ui.LocalDocumentRules provides parsedData.rules
+        com.amdui.ui.LocalDocumentRules provides parsedData.rules,
+        com.amdui.ui.LocalMarkdownFootnotes provides parsedData.footnoteDefinitions,
+        com.amdui.ui.LocalOnFootnoteClick provides { fnId ->
+            activeFootnote = Pair(fnId, parsedData.footnoteDefinitions[fnId] ?: "")
+        },
+        com.amdui.ui.LocalOnAction provides internalOnAction
     ) {
 
         if (theme != null) {
@@ -390,6 +549,7 @@ private data class ParsedMarkdownResult(
     val blocks: List<MarkdownBlockType>,
     val initialVariables: Map<String, MarkdownVariable>,
     val panelDefinitions: Map<String, MarkdownSAXParser.PanelData> = emptyMap(),
-    val rules: List<com.amdui.entity.MarkdownRule> = emptyList()
+    val rules: List<com.amdui.entity.MarkdownRule> = emptyList(),
+    val footnoteDefinitions: Map<String, String> = emptyMap()
 )
 

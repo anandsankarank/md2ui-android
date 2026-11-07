@@ -255,4 +255,126 @@ class CrossPlatformParityTest {
         val h2 = blocks[1] as MarkdownBlockType.Header
         assertEquals("Item Second Index: 1 First: false", h2.text)
     }
+
+    // 7. Footnote Registration & Document Flow Exclusion
+    @Test
+    fun testFootnoteRegistration() {
+        val md = """
+            Here is a statement with a footnote[^fn1].
+
+            [^fn1]: This is the detailed explanation for footnote 1.
+        """.trimIndent()
+
+        val (parser, blocks) = parseToBlocks(md)
+        assertEquals(1, blocks.size)
+        assertTrue(blocks[0] is MarkdownBlockType.Paragraph)
+        assertEquals("This is the detailed explanation for footnote 1.", parser.footnoteDefinitions["fn1"])
+    }
+
+    // 8. Skeleton Container Archetype Parsing
+    @Test
+    fun testSkeletonContainers() {
+        val md = """
+            ::: skeleton
+            Content being loaded
+            :::
+
+            ::: card+skeleton
+            Card content loading
+            :::
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        assertEquals(2, blocks.size)
+        val b0 = blocks[0] as MarkdownBlockType.GroupBlock
+        assertEquals(MarkdownGroup.Style.Skeleton, b0.style)
+
+        val b1 = blocks[1] as MarkdownBlockType.GroupBlock
+        assertEquals(MarkdownGroup.Style.Skeleton, b1.style)
+        assertEquals("true", b1.attributes["skeleton"])
+    }
+
+    // 9. Input Types: Segmented, Progress, SearchablePicker
+    @Test
+    fun testExtendedInputTypes() {
+        val md = """
+            ??? viewMode: segmented "View" options:[list, grid]
+
+            ??? rating: progress "Rating" min=1 max=5 step=1
+
+            ??? country: searchablepicker "Country" options:[us, ca]
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        assertEquals(3, blocks.size)
+
+        val input0 = (blocks[0] as MarkdownBlockType.InputBlock).input
+        assertEquals(com.amdui.entity.MarkdownInput.InputType.Segmented, input0.type)
+        assertEquals(2, input0.options.size)
+
+        val input1 = (blocks[1] as MarkdownBlockType.InputBlock).input
+        assertEquals(com.amdui.entity.MarkdownInput.InputType.Progress, input1.type)
+        assertEquals(1.0, input1.min)
+        assertEquals(5.0, input1.max)
+
+        val input2 = (blocks[2] as MarkdownBlockType.InputBlock).input
+        assertEquals(com.amdui.entity.MarkdownInput.InputType.SearchablePicker, input2.type)
+        assertEquals(2, input2.options.size)
+    }
+
+    @Test
+    fun testExtendedInputTypesMultiLine() {
+        val md = """
+            ??? billingCycle
+            typeOf: segmented
+            label: Billing Cycle
+            options: Monthly, Annually, Lifetime
+            default: Monthly
+            ---
+            Save 20% on annual billing.
+            ???
+
+            ??? country
+            typeOf: searchablepicker
+            label: Country
+            - us: United States
+            - ca: Canada
+            ???
+        """.trimIndent()
+
+        val (_, blocks) = parseToBlocks(md)
+        assertEquals(2, blocks.size)
+
+        val input0 = (blocks[0] as MarkdownBlockType.InputBlock).input
+        assertEquals(com.amdui.entity.MarkdownInput.InputType.Segmented, input0.type)
+        assertEquals("Billing Cycle", input0.label)
+        assertEquals(3, input0.options.size)
+        assertEquals("Save 20% on annual billing.", input0.helperNotes)
+
+        val input1 = (blocks[1] as MarkdownBlockType.InputBlock).input
+        assertEquals(com.amdui.entity.MarkdownInput.InputType.SearchablePicker, input1.type)
+        assertEquals("Country", input1.label)
+        assertEquals(2, input1.options.size)
+        assertEquals("United States", input1.options[0].label)
+    }
+
+    // 10. ActionSheet Panel DisplayMode
+    @Test
+    fun testActionSheetPanelDisplayMode() {
+        val md = """
+            >>> actionsMenu
+            title: Select Action
+            displayMode: actionSheet
+            ---
+            [Delete Item](action:delete) destructive=true
+            [Archive](action:archive)
+            >>>
+        """.trimIndent()
+
+        val (parser, _) = parseToBlocks(md)
+        val panel = parser.panelDefinitions["actionsMenu"]
+        assertNotNull(panel)
+        assertEquals("Select Action", panel!!.title)
+        assertEquals("actionsheet", panel.displayMode.lowercase())
+    }
 }

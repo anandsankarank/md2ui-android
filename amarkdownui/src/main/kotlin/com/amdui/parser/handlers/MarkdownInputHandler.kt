@@ -185,7 +185,8 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
         val tokens = tokenize(spec)
         val knownWidgets = setOf(
             "text", "textarea", "slider", "toggle", "datepicker", "selections",
-            "singleselection", "segmented", "radio", "checkbox"
+            "singleselection", "segmented", "radio", "checkbox", "progress",
+            "searchablepicker", "picker", "select"
         )
         val knownValueTypes = setOf(
             "string", "email", "phone", "number", "decimal", "date", "boolean"
@@ -241,8 +242,18 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
                 when (k) {
                     "id" -> inputId = cleanVal
                     "typeof", "input" -> explicitType = cleanVal
+                    "type" -> explicitValueType = cleanVal
                     "placeholder" -> placeholder = cleanVal
                     "group" -> attributes["group"] = cleanVal
+                    "default" -> defaultValue = MarkdownVariable.from(cleanVal)
+                    "min" -> min = cleanVal.toDoubleOrNull()
+                    "max" -> max = cleanVal.toDoubleOrNull()
+                    "step" -> step = cleanVal.toDoubleOrNull()
+                    "options" -> {
+                        val optsStr = cleanVal.trim('[', ']')
+                        options = optsStr.split(',').map { it.trim().trim('"', '\'') }
+                            .map { MarkdownInput.Option(it, it) }.toMutableList()
+                    }
                     else -> attributes[k] = cleanVal
                 }
             } else if ((token.startsWith("\"") && token.endsWith("\"")) || (token.startsWith("'") && token.endsWith("'"))) {
@@ -276,6 +287,17 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
     private fun parseBodyLine(line: String) {
         val trimmed = line.trim()
         val lower = trimmed.lowercase()
+        if (lower.startsWith("- ") || lower.startsWith("* ")) {
+            val item = trimmed.substring(2).trim()
+            if (item.contains(':')) {
+                val optId = item.substringBefore(':').trim()
+                val optLabel = item.substringAfter(':').trim()
+                options.add(MarkdownInput.Option(optId, optLabel))
+            } else {
+                options.add(MarkdownInput.Option(item, item))
+            }
+            return
+        }
         when {
             lower.startsWith("typeof:") -> inputType = MarkdownInput.InputType.fromString(trimmed.substringAfter(':').trim())
             lower.startsWith("input:") -> inputType = MarkdownInput.InputType.fromString(trimmed.substringAfter(':').trim())
@@ -392,6 +414,10 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             }
         }
 
+        val effectiveMin = min ?: attributes["min"]?.toDoubleOrNull()
+        val effectiveMax = max ?: attributes["max"]?.toDoubleOrNull()
+        val effectiveStep = step ?: attributes["step"]?.toDoubleOrNull()
+
         val input = MarkdownInput(
             id = resolvedId,
             type = inputType,
@@ -403,10 +429,10 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             requiredMessage = requiredMessage,
             ruleExpression = ruleExpression,
             validationRules = allRules,
-            options = options,
-            min = min,
-            max = max,
-            step = step,
+            options = options.toList(),
+            min = effectiveMin,
+            max = effectiveMax,
+            step = effectiveStep,
             helperNotes = effectiveNotes,
             notesPanelId = notesPanelId,
             style = attributes["style"],

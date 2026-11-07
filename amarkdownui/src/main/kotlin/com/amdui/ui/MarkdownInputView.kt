@@ -1,6 +1,7 @@
 package com.amdui.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,15 +13,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -29,10 +39,16 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -659,6 +675,213 @@ fun MarkdownInputView(
                     colors = textFieldColors
                 )
             }
+
+            MarkdownInput.InputType.Segmented -> {
+                val currentStr = (currentValue as? MarkdownVariable.StringVal)?.value ?: ""
+                val options = input.options
+                if (options.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isDarkBg) Color(0xFF374151) else theme.colors.surfaceVariant.copy(alpha = 0.5f))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        for (opt in options) {
+                            val isSelected = opt.id == currentStr
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isSelected) theme.colors.primary else Color.Transparent
+                                    )
+                                    .clickable {
+                                        state?.let { holder ->
+                                            val map = holder.value.toMutableMap()
+                                            map[input.inputId] = MarkdownVariable.StringVal(opt.id)
+                                            holder.value = map
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = opt.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) Color.White else if (isDarkBg) Color.White else theme.colors.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            MarkdownInput.InputType.Progress -> {
+                val numVal = (currentValue as? MarkdownVariable.NumberVal)?.value
+                    ?: (currentValue as? MarkdownVariable.StringVal)?.value?.toDoubleOrNull()
+                    ?: input.min ?: 0.0
+                val minVal = input.min ?: 0.0
+                val maxVal = input.max ?: 100.0
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = String.format(java.util.Locale.US, "%.0f", numVal),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isDarkBg) Color.White.copy(alpha = 0.7f) else theme.colors.onSurfaceSecondary
+                        )
+                        Text(
+                            text = String.format(java.util.Locale.US, "%.0f", maxVal),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isDarkBg) Color.White.copy(alpha = 0.7f) else theme.colors.onSurfaceSecondary
+                        )
+                    }
+                    Slider(
+                        value = numVal.toFloat().coerceIn(minVal.toFloat(), maxVal.toFloat()),
+                        onValueChange = { newVal ->
+                            state?.let { holder ->
+                                val map = holder.value.toMutableMap()
+                                map[input.inputId] = MarkdownVariable.NumberVal(newVal.toDouble())
+                                holder.value = map
+                            }
+                        },
+                        valueRange = minVal.toFloat()..maxVal.toFloat(),
+                        steps = if ((input.step ?: 0.0) > 0.0) (((maxVal - minVal) / input.step!!).toInt() - 1).coerceAtLeast(0) else 0,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            MarkdownInput.InputType.SearchablePicker -> {
+                val currentStr = (currentValue as? MarkdownVariable.StringVal)?.value ?: ""
+                val selectedOption = input.options.find { it.id == currentStr }
+                var isSheetOpen by remember { mutableStateOf(false) }
+                var searchQuery by remember { mutableStateOf("") }
+
+                OutlinedTextField(
+                    value = selectedOption?.label ?: currentStr,
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { isSheetOpen = true },
+                    shape = RoundedCornerShape(12.dp),
+                    trailingIcon = {
+                        IconButton(onClick = { isSheetOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = "Select option"
+                            )
+                        }
+                    },
+                    colors = textFieldColors,
+                    placeholder = {
+                        Text(
+                            text = input.placeholder ?: "Select option...",
+                            color = if (isDarkBg) Color.White.copy(alpha = 0.65f) else theme.colors.onSurfaceSecondary.copy(alpha = 0.7f)
+                        )
+                    }
+                )
+
+                if (isSheetOpen) {
+                    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    val filteredOptions = input.options.filter {
+                        searchQuery.isEmpty() || it.label.contains(searchQuery, ignoreCase = true) || it.id.contains(searchQuery, ignoreCase = true)
+                    }
+
+                    ModalBottomSheet(
+                        onDismissRequest = {
+                            isSheetOpen = false
+                            searchQuery = ""
+                        },
+                        sheetState = sheetState,
+                        containerColor = if (isDarkBg) Color(0xFF1F2937) else Color.White,
+                        contentColor = if (isDarkBg) Color.White else Color(0xFF111827)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .padding(bottom = 32.dp)
+                        ) {
+                            Text(
+                                text = input.label ?: "Select Option",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text("Search...") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Search, contentDescription = null)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                singleLine = true
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 350.dp)
+                            ) {
+                                items(filteredOptions) { opt ->
+                                    val isSelected = opt.id == currentStr
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                state?.let { holder ->
+                                                    val map = holder.value.toMutableMap()
+                                                    map[input.inputId] = MarkdownVariable.StringVal(opt.id)
+                                                    holder.value = map
+                                                }
+                                                isSheetOpen = false
+                                                searchQuery = ""
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = opt.label,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) theme.colors.primary else if (isDarkBg) Color.White else theme.colors.onSurface
+                                            )
+                                            if (!opt.subtitle.isNullOrEmpty()) {
+                                                Text(
+                                                    text = opt.subtitle,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = theme.colors.onSurfaceSecondary
+                                                )
+                                            }
+                                        }
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "Selected",
+                                                tint = theme.colors.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val notes = input.helperNotes
@@ -668,7 +891,8 @@ fun MarkdownInputView(
             MarkdownInput.InputType.Password,
             MarkdownInput.InputType.Number,
             MarkdownInput.InputType.TextArea,
-            MarkdownInput.InputType.DatePicker
+            MarkdownInput.InputType.DatePicker,
+            MarkdownInput.InputType.SearchablePicker
         )
         if (isError && !usesSupportingText && (input.validationRules.isNotEmpty() || !input.attributes.containsKey("group"))) {
             Text(

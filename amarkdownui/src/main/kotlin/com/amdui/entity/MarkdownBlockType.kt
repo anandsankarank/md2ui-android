@@ -40,7 +40,8 @@ sealed class MarkdownBlockType {
     data class ConditionalBlock(
         val condition: String,
         val trueChildren: List<MarkdownBlockType> = emptyList(),
-        val elseChildren: List<MarkdownBlockType> = emptyList()
+        val elseChildren: List<MarkdownBlockType> = emptyList(),
+        val announcement: String? = null
     ) : MarkdownBlockType()
 
     data class SwitchBlock(

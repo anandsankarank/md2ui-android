@@ -33,6 +33,7 @@ object MarkdownGroup {
         object NegativeCard : Style()
         object NeutralCard : Style()
         object Hero : Style()
+        object Skeleton : Style()
         data class Spacer(val sizeDp: Int = 16) : Style()
         object TableView : Style()
         object Chart : Style()
@@ -88,6 +89,7 @@ object MarkdownGroup {
                     lower == "negativecard" || lower == "card-negative" -> NegativeCard
                     lower == "neutralcard" || lower == "card-neutral" -> NeutralCard
                     lower == "hero" -> Hero
+                    lower == "skeleton" || lower == "card+skeleton" || lower == "skeleton+card" -> Skeleton
                     lower == "spacer" -> {
                         val size = attributes["size"]?.toIntOrNull()
                             ?: attributes["height"]?.toIntOrNull()

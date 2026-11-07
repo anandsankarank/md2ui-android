@@ -25,6 +25,7 @@ class MarkdownSAXParser(
     val parsedRecords = mutableMapOf<String, List<Map<String, MarkdownVariable>>>()
     val rules = mutableListOf<MarkdownRule>()
     val panelDefinitions = mutableMapOf<String, PanelData>()
+    val footnoteDefinitions = mutableMapOf<String, String>()
 
     data class PanelData(val title: String, val displayMode: String, val rawMarkdown: String)
 
@@ -72,6 +73,10 @@ class MarkdownSAXParser(
 
             override fun registerPanelDefinition(id: String, rawContent: String, title: String, displayMode: String) {
                 this@MarkdownSAXParser.panelDefinitions[id] = PanelData(title, displayMode, rawContent)
+            }
+
+            override fun registerFootnoteDefinition(id: String, text: String) {
+                this@MarkdownSAXParser.footnoteDefinitions[id] = text
             }
 
             override fun closeImplicitBlocks(excluding: MarkdownLineHandler?) {

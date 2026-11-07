@@ -33,6 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import coil.compose.AsyncImage
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +71,28 @@ fun MarkdownBlockView(
     onAction: ((MarkdownAction) -> Unit)? = null
 ) {
     val customStyles = com.amdui.style.LocalMarkdownBlockStyles.current
+
+    val blockKindKey = when (block) {
+        is MarkdownBlockType.Header -> "header"
+        is MarkdownBlockType.Paragraph -> "paragraph"
+        is MarkdownBlockType.GroupBlock -> if (block.style.isChart) "chart" else "group"
+        is MarkdownBlockType.ActionBlock -> "action"
+        is MarkdownBlockType.InputBlock -> "input"
+        is MarkdownBlockType.TableBlock -> "table"
+        is MarkdownBlockType.AccordionBlock -> "accordion"
+        is MarkdownBlockType.DividerBlock -> "divider"
+        is MarkdownBlockType.BlockquoteBlock -> "blockquote"
+        is MarkdownBlockType.CodeBlock -> "codeblock"
+        is MarkdownBlockType.ImageBlock -> "image"
+        is MarkdownBlockType.MediaBlock -> "media"
+        is MarkdownBlockType.ListBlock -> "list"
+        is MarkdownBlockType.ListItemBlock -> "listitem"
+        is MarkdownBlockType.LoopBlock -> "loop"
+        is MarkdownBlockType.ConditionalBlock -> "conditional"
+        is MarkdownBlockType.SwitchBlock -> "switch"
+        else -> null
+    }
+
     val customStyleName = when (block) {
         is MarkdownBlockType.GroupBlock -> {
             (block.style as? MarkdownGroup.Style.Custom)?.name ?: block.attributes["style"]
@@ -74,11 +100,17 @@ fun MarkdownBlockView(
         is MarkdownBlockType.ActionBlock -> {
             (block.action.style as? MarkdownAction.Style.Custom)?.name
         }
+        is MarkdownBlockType.InputBlock -> {
+            block.input.style ?: block.input.attributes["style"]
+        }
         else -> null
     }?.lowercase()
 
-    if (customStyleName != null && customStyles.containsKey(customStyleName)) {
-        val override = customStyles[customStyleName]
+    val matchedKey = customStyleName?.takeIf { customStyles.containsKey(it) }
+        ?: blockKindKey?.takeIf { customStyles.containsKey(it) }
+
+    if (matchedKey != null) {
+        val override = customStyles[matchedKey]
         if (override != null) {
             override(com.amdui.style.MarkdownBlockConfiguration(block) {
                 DefaultMarkdownBlockView(block, modifier, state, onAction)
@@ -195,11 +227,27 @@ fun DefaultMarkdownBlockView(
                 false
             }
 
+            val view = LocalView.current
+            LaunchedEffect(isTrue) {
+                if (isTrue && !block.announcement.isNullOrBlank()) {
+                    val announcementText = resolveInterpolation(block.announcement, variables)
+                    view.announceForAccessibility(announcementText)
+                }
+            }
+
             val activeChildren = if (isTrue) block.trueChildren else block.elseChildren
+            val conditionalModifier = if (!block.announcement.isNullOrBlank()) {
+                modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                }
+            } else {
+                modifier
+            }
+
             if (activeChildren.size == 1) {
-                MarkdownBlockView(activeChildren[0], modifier = modifier, state = state, onAction = onAction)
+                MarkdownBlockView(activeChildren[0], modifier = conditionalModifier, state = state, onAction = onAction)
             } else if (activeChildren.isNotEmpty()) {
-                Column(modifier = modifier) {
+                Column(modifier = conditionalModifier) {
                     activeChildren.forEachIndexed { idx, child ->
                         MarkdownBlockView(child, state = state, onAction = onAction)
                         if (idx < activeChildren.size - 1) {
@@ -450,6 +498,11 @@ private fun renderGroupBlock(
         }
     }
 
+    if (group.style is MarkdownGroup.Style.Skeleton || group.attributes["skeleton"] == "true") {
+        MarkdownSkeletonView(group = group, modifier = modifier)
+        return
+    }
+
     val theme = LocalMarkdownTheme.current
 
     val rawBgImage = group.bgImage ?: group.attributes["bg-image"] ?: group.attributes["bgImage"] ?: group.attributes["bg_image"]
@@ -661,14 +714,12 @@ private fun renderGroupBlock(
                     }
 
                     MarkdownGroup.Layout.Carousel -> {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth().markdownIgnoreInContainerSizing(),
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(theme.dimensions.contentSpacing)
-                        ) {
-                            items(group.children) { child ->
-                                MarkdownBlockView(child, state = state, onAction = onAction)
-                            }
-                        }
+                        MarkdownCarouselView(
+                            items = group.children,
+                            modifier = Modifier.fillMaxWidth(),
+                            state = state,
+                            onAction = onAction
+                        )
                     }
 
                     MarkdownGroup.Layout.Row -> {
@@ -789,10 +840,27 @@ private fun RenderSwitchBlock(
         }
     }
 
+    val view = LocalView.current
+    val announcement = activeBranch?.announcement
+    if (!announcement.isNullOrBlank()) {
+        LaunchedEffect(activeCaseIdentifier, announcement) {
+            val announcementText = resolveInterpolation(announcement, variables)
+            view.announceForAccessibility(announcementText)
+        }
+    }
+
+    val switchModifier = if (!announcement.isNullOrBlank()) {
+        modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+        }
+    } else {
+        modifier
+    }
+
     if (activeChildren.size == 1) {
-        MarkdownBlockView(activeChildren[0], modifier = modifier, state = state, onAction = onAction)
+        MarkdownBlockView(activeChildren[0], modifier = switchModifier, state = state, onAction = onAction)
     } else if (activeChildren.isNotEmpty()) {
-        Column(modifier = modifier) {
+        Column(modifier = switchModifier) {
             activeChildren.forEachIndexed { idx, child ->
                 MarkdownBlockView(child, state = state, onAction = onAction)
                 if (idx < activeChildren.size - 1) {

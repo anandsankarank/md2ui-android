@@ -1,11 +1,13 @@
 package com.amdui.ui
 
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -17,6 +19,7 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import com.amdui.entity.MarkdownAction
 import com.amdui.entity.MarkdownVariable
 import com.amdui.style.LocalMarkdownTheme
 
@@ -38,15 +41,52 @@ fun MarkdownTextView(
     val interpolated = sanitizePlatformSymbols(resolveInterpolation(text, variables))
     val annotated = parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
 
-    Text(
-        text = annotated,
-        modifier = modifier,
-        color = if (color != Color.Unspecified) color else theme.colors.onSurface,
-        fontSize = fontSize,
-        fontWeight = fontWeight,
-        textAlign = textAlign,
-        style = style
-    )
+    val onFootnoteClick = LocalOnFootnoteClick.current
+    val onAction = LocalOnAction.current
+    val uriHandler = LocalUriHandler.current
+
+    val hasClickable = annotated.getStringAnnotations("FOOTNOTE", 0, annotated.length).isNotEmpty() ||
+            annotated.getStringAnnotations("URL", 0, annotated.length).isNotEmpty()
+
+    if (hasClickable) {
+        ClickableText(
+            text = annotated,
+            modifier = modifier,
+            style = style.copy(
+                color = if (color != Color.Unspecified) color else theme.colors.onSurface,
+                fontSize = if (fontSize != TextUnit.Unspecified) fontSize else style.fontSize,
+                fontWeight = fontWeight ?: style.fontWeight,
+                textAlign = textAlign ?: style.textAlign ?: androidx.compose.ui.text.style.TextAlign.Start
+            ),
+            onClick = { offset ->
+                annotated.getStringAnnotations("FOOTNOTE", offset, offset).firstOrNull()?.let { ann ->
+                    onFootnoteClick?.invoke(ann.item)
+                }
+                annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { ann ->
+                    val url = ann.item
+                    if (url.startsWith("action:")) {
+                        val trigger = url.removePrefix("action:")
+                        val triggerObj = MarkdownAction.Trigger.parse(trigger)
+                        onAction?.invoke(MarkdownAction(id = "link_action", label = "", trigger = triggerObj))
+                    } else {
+                        try {
+                            uriHandler.openUri(url)
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+        )
+    } else {
+        Text(
+            text = annotated,
+            modifier = modifier,
+            color = if (color != Color.Unspecified) color else theme.colors.onSurface,
+            fontSize = fontSize,
+            fontWeight = fontWeight,
+            textAlign = textAlign,
+            style = style
+        )
+    }
 }
 
 fun sanitizePlatformSymbols(text: String): String {

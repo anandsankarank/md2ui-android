@@ -301,7 +301,12 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
 
                 val compound = resolveCompoundArchetype(cleanPart)
                 if (compound != null) {
-                    val s = MarkdownGroup.Style.fromString(compound.first, attributes)
+                    val s = if (compound.second.lowercase() == "skeleton") {
+                        attributes["skeleton"] = "true"
+                        MarkdownGroup.Style.Skeleton
+                    } else {
+                        MarkdownGroup.Style.fromString(compound.first, attributes)
+                    }
                     if (s !is MarkdownGroup.Style.Custom || style == MarkdownGroup.Style.Plain) {
                         style = s
                     }
@@ -428,10 +433,15 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
             return null
         }
 
-        // Check compound archetype (e.g. card+row, card,row)
+        // Check compound archetype (e.g. card+row, card,row, card+skeleton)
         val compound = resolveCompoundArchetype(firstToken)
         if (compound != null) {
-            style = MarkdownGroup.Style.fromString(compound.first, attributes)
+            style = if (compound.second.lowercase() == "skeleton") {
+                attributes["skeleton"] = "true"
+                MarkdownGroup.Style.Skeleton
+            } else {
+                MarkdownGroup.Style.fromString(compound.first, attributes)
+            }
             MarkdownGroup.Layout.fromString(compound.second)?.let { layout = it }
             attributes["style"] = compound.first
             attributes["layout"] = compound.second
@@ -673,7 +683,7 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
     private fun isKnownArchetype(token: String): Boolean {
         return token in setOf(
             "card", "plain", "positivecard", "negativecard", "neutralcard",
-            "card-positive", "card-negative", "card-neutral", "hero", "spacer",
+            "card-positive", "card-negative", "card-neutral", "hero", "spacer", "skeleton",
             "chart", "barchart", "horizontalbarchart", "linechart", "areachart",
             "pointchart", "scatterchart", "piechart", "donutchart", "progresschart", "progress",
             "tableview", "list"
@@ -688,7 +698,7 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         }
         val parts = token.split(sep, limit = 2).map { it.trim() }
         if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) {
-            val validLayouts = setOf("row", "column", "grid", "auto", "flow", "carousel")
+            val validLayouts = setOf("row", "column", "grid", "auto", "flow", "carousel", "skeleton")
             if (parts[1].lowercase() in validLayouts) {
                 return Pair(parts[0], parts[1])
             }
