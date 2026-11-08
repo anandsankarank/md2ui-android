@@ -1,5 +1,6 @@
 package com.amdui.sample
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,13 +61,14 @@ import java.net.URL
 enum class AndroidLlmProvider(
     val label: String,
     val defaultModel: String,
-    val requiresKey: Boolean
+    val requiresKey: Boolean,
+    val keyPlaceholder: String
 ) {
-    Simulated("⚡ Simulated (No Key)", "amdui-sim-v1", false),
-    Gemini("✨ Google Gemini", "gemini-2.5-flash", true),
-    OpenAI("🧠 OpenAI", "gpt-4o-mini", true),
-    Claude("🎭 Anthropic Claude", "claude-sonnet-4-20250514", true),
-    Ollama("🦙 Local Ollama", "llama3.2", false)
+    Simulated("⚡ Simulated (No Key)", "amdui-sim-v1", false, "No API Key Required"),
+    Gemini("✨ Google Gemini", "gemini-2.5-flash", true, "Gemini API Key (AIzaSy...)"),
+    Claude("🎭 Anthropic Claude", "claude-sonnet-4-20250514", true, "Claude API Key (sk-ant-...)"),
+    OpenAI("🧠 ChatGPT (OpenAI)", "gpt-4o-mini", true, "ChatGPT API Key (sk-...)"),
+    Ollama("🦙 Local Ollama", "llama3.2", false, "No API Key Required")
 }
 
 data class ChatTurn(
@@ -116,11 +119,41 @@ fun AIChatScreen(onToast: (String) -> Unit) {
     var inputText by remember { mutableStateOf("") }
     var isStreaming by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("amdui_llm_prefs", Context.MODE_PRIVATE) }
+
     var provider by remember { mutableStateOf(AndroidLlmProvider.Simulated) }
     var modelName by remember { mutableStateOf(AndroidLlmProvider.Simulated.defaultModel) }
-    var apiKey by remember { mutableStateOf("") }
+    var geminiKey by remember { mutableStateOf(prefs.getString("amdui_key_gemini", "") ?: "") }
+    var claudeKey by remember { mutableStateOf(prefs.getString("amdui_key_claude", "") ?: "") }
+    var openaiKey by remember { mutableStateOf(prefs.getString("amdui_key_openai", "") ?: "") }
     var systemPrompt by remember { mutableStateOf(COMPACT_SYSTEM_PROMPT) }
     var showConfigDialog by remember { mutableStateOf(false) }
+
+    fun activeApiKey(): String = when (provider) {
+        AndroidLlmProvider.Gemini -> geminiKey.trim()
+        AndroidLlmProvider.Claude -> claudeKey.trim()
+        AndroidLlmProvider.OpenAI -> openaiKey.trim()
+        else -> ""
+    }
+
+    fun updateActiveApiKey(newValue: String) {
+        when (provider) {
+            AndroidLlmProvider.Gemini -> {
+                geminiKey = newValue
+                prefs.edit().putString("amdui_key_gemini", newValue.trim()).apply()
+            }
+            AndroidLlmProvider.Claude -> {
+                claudeKey = newValue
+                prefs.edit().putString("amdui_key_claude", newValue.trim()).apply()
+            }
+            AndroidLlmProvider.OpenAI -> {
+                openaiKey = newValue
+                prefs.edit().putString("amdui_key_openai", newValue.trim()).apply()
+            }
+            else -> {}
+        }
+    }
 
     val starterPrompts = remember {
         listOf(
@@ -178,8 +211,12 @@ fun AIChatScreen(onToast: (String) -> Unit) {
                 )
             } else {
                 try {
+                    val key = activeApiKey()
+                    if (provider.requiresKey && key.isEmpty()) {
+                        throw IllegalArgumentException("Missing API Key for ${provider.label}. Tap '🔑 API Keys' at the top to enter your Gemini, Claude, or ChatGPT API key.")
+                    }
                     val reply = withContext(Dispatchers.IO) {
-                        requestCloudLlm(provider, modelName, apiKey, systemPrompt, promptContent)
+                        requestCloudLlm(provider, modelName, key, systemPrompt, promptContent)
                     }
                     val tok = (reply.length / 4).coerceAtLeast(1)
                     turns[assistantIdx] = turns[assistantIdx].copy(
@@ -224,11 +261,41 @@ fun AIChatScreen(onToast: (String) -> Unit) {
                     selectedLabelColor = Color(0xFF4338CA)
                 )
             )
+            FilterChip(
+                selected = false,
+                onClick = { showConfigDialog = true },
+                label = { Text("🔑 API Keys", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+            )
             starterPrompts.forEach { (label, prompt) ->
                 FilterChip(
                     selected = false,
                     onClick = { sendTurn(prompt) },
                     label = { Text(label, fontSize = 11.sp) }
+                )
+            }
+        }
+
+        if (provider.requiresKey) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF8FAFC))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = activeApiKey(),
+                    onValueChange = { updateActiveApiKey(it) },
+                    label = { Text(provider.keyPlaceholder, fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (activeApiKey().isEmpty()) "Missing" else "✓ Saved",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (activeApiKey().isEmpty()) Color(0xFFD97706) else Color(0xFF059669)
                 )
             }
         }
@@ -385,13 +452,13 @@ fun AIChatScreen(onToast: (String) -> Unit) {
     if (showConfigDialog) {
         AlertDialog(
             onDismissRequest = { showConfigDialog = false },
-            title = { Text("LLM Agent Configuration", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text("🔑 API Keys & Agent Config", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Select Provider:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Active Provider:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     AndroidLlmProvider.values().forEach { p ->
                         OutlinedButton(
                             onClick = {
@@ -410,15 +477,38 @@ fun AIChatScreen(onToast: (String) -> Unit) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (provider.requiresKey) {
-                        OutlinedTextField(
-                            value = apiKey,
-                            onValueChange = { apiKey = it },
-                            label = { Text("API Key") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("🔑 API Keys (Saved Locally):", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = geminiKey,
+                        onValueChange = {
+                            geminiKey = it
+                            prefs.edit().putString("amdui_key_gemini", it.trim()).apply()
+                        },
+                        label = { Text("✨ Google Gemini API Key (AIzaSy...)", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = claudeKey,
+                        onValueChange = {
+                            claudeKey = it
+                            prefs.edit().putString("amdui_key_claude", it.trim()).apply()
+                        },
+                        label = { Text("🎭 Anthropic Claude API Key (sk-ant-...)", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = openaiKey,
+                        onValueChange = {
+                            openaiKey = it
+                            prefs.edit().putString("amdui_key_openai", it.trim()).apply()
+                        },
+                        label = { Text("🧠 ChatGPT / OpenAI API Key (sk-...)", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("~220-Token System Prompt:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     OutlinedTextField(
@@ -432,7 +522,7 @@ fun AIChatScreen(onToast: (String) -> Unit) {
             },
             confirmButton = {
                 Button(onClick = { showConfigDialog = false }) {
-                    Text("Done")
+                    Text("Save & Close")
                 }
             }
         )
