@@ -1,0 +1,714 @@
+package com.amdui.sample
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.amdui.MarkdownView
+import com.amdui.entity.MarkdownAction
+import com.amdui.entity.MarkdownVariable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+
+enum class AndroidLlmProvider(
+    val label: String,
+    val defaultModel: String,
+    val requiresKey: Boolean
+) {
+    Simulated("⚡ Simulated (No Key)", "amdui-sim-v1", false),
+    Gemini("✨ Google Gemini", "gemini-2.5-flash", true),
+    OpenAI("🧠 OpenAI", "gpt-4o-mini", true),
+    Claude("🎭 Anthropic Claude", "claude-sonnet-4-20250514", true),
+    Ollama("🦙 Local Ollama", "llama3.2", false)
+}
+
+data class ChatTurn(
+    val id: Int,
+    val isUser: Boolean,
+    val content: String,
+    val isActionTurn: Boolean = false,
+    val showRawSource: Boolean = false,
+    val telemetry: String = ""
+)
+
+private const val COMPACT_SYSTEM_PROMPT = """You are an AI UI agent that responds exclusively in raw A-MarkdownUI (.mdui) markup (never wrap your entire response in ```mdui code fences).
+In addition to standard Markdown (# headings, **bold**, lists, | tables |), use these 6 A-MarkdownUI directives to build interactive native UIs:
+
+1. STATE (@key): Declare reactive variables at the top of the document:
+   @cabin("economy")  @passengers(2)  @items([{"id":"1","name":"Pro Plan","price":49}])
+2. INTERPOLATION ({{ }}): Inline variables, math, fallbacks, filters, and styles:
+   {{ passengers * 199 | 0 | currency }{.bold, #38bdf8}} (Filters: currency, percent, date, relativeTime, countdown, uppercase)
+3. CONTAINERS (:::): Wrap sections in ::: card, ::: grid columns:2, ::: row, ::: flow, ::: auto, ::: hero, or ::: barChart / ::: lineChart / ::: pieChart (with a pipe table inside). Close every container with :::. Add conditionals via ::: card if: @cabin == "business".
+4. INPUTS (???): Interactive form controls bound to @id:
+   ??? cabin
+   typeOf: segmented
+   options: ["economy", "business", "first"]
+   label: Select Cabin Class
+   ???
+   (Supported typeOf: text, email, password, number, phone, picker, segmented, toggle, slider, date)
+   Add validation: /// email: empty -> "Email is required" or /// confirm: != @password -> "Must match"
+5. CONDITIONALS (|||) & LOOPS (~~~):
+   ||| @cabin == "business" ... ||| else ... |||
+   ~~~ items as item ... {{ item.name }} ... ~~~
+6. ACTIONS:
+   - Local state mutation: [+ Passenger](action:set:passengers={{passengers+1}}){secondary}
+   - Submit / Agent turn trigger: [Confirm Booking](action:submit){primary}
+
+When the user clicks a submit/named action button, you will receive:
+[USER_UI_ACTION] {"action":"...","state":{...}}
+Respond with the next interactive .mdui screen reflecting their submitted state."""
+
+@Composable
+fun AIChatScreen(onToast: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+
+    val turns = remember { mutableStateListOf<ChatTurn>() }
+    val turnStates = remember { mutableStateMapOf<Int, MutableState<Map<String, MarkdownVariable>>>() }
+    var nextId by remember { mutableStateOf(1) }
+
+    var inputText by remember { mutableStateOf("") }
+    var isStreaming by remember { mutableStateOf(false) }
+
+    var provider by remember { mutableStateOf(AndroidLlmProvider.Simulated) }
+    var modelName by remember { mutableStateOf(AndroidLlmProvider.Simulated.defaultModel) }
+    var apiKey by remember { mutableStateOf("") }
+    var systemPrompt by remember { mutableStateOf(COMPACT_SYSTEM_PROMPT) }
+    var showConfigDialog by remember { mutableStateOf(false) }
+
+    val starterPrompts = remember {
+        listOf(
+            "✈️ Flight Booking" to "Book a flight to Tokyo for 2 passengers with cabin upgrades",
+            "🛍️ Tech Store" to "Show a tech store with filterable products and express checkout",
+            "🔐 Account Signup" to "Create a multi-step account registration form with Personal and Business EIN validation",
+            "📊 SaaS Telemetry" to "Generate a SaaS executive revenue and P99 latency dashboard with charts"
+        )
+    }
+
+    fun sendTurn(userText: String, actionName: String? = null, actionState: Map<String, String>? = null) {
+        if (isStreaming) return
+        scope.launch {
+            isStreaming = true
+            val userTurnId = nextId++
+            val promptContent: String
+            if (actionName != null && actionState != null) {
+                val json = JSONObject()
+                json.put("action", actionName)
+                val stateObj = JSONObject()
+                actionState.forEach { (k, v) -> stateObj.put(k, v) }
+                json.put("state", stateObj)
+                promptContent = "[USER_UI_ACTION] $json"
+                turns.add(ChatTurn(id = userTurnId, isUser = true, content = promptContent, isActionTurn = true))
+            } else {
+                promptContent = userText
+                turns.add(ChatTurn(id = userTurnId, isUser = true, content = userText, isActionTurn = false))
+            }
+
+            val assistantTurnId = nextId++
+            turnStates[assistantTurnId] = mutableStateOf(emptyMap())
+            turns.add(ChatTurn(id = assistantTurnId, isUser = false, content = "", telemetry = "Streaming..."))
+            val assistantIdx = turns.lastIndex
+
+            if (provider == AndroidLlmProvider.Simulated) {
+                val fullMdui = simulatedMduiResponse(userText, actionName, actionState)
+                val lines = fullMdui.split("\n")
+                val builder = StringBuilder()
+                for ((i, line) in lines.withIndex()) {
+                    if (i > 0) builder.append("\n")
+                    builder.append(line)
+                    val cur = builder.toString()
+                    val tok = (cur.length / 4).coerceAtLeast(1)
+                    turns[assistantIdx] = turns[assistantIdx].copy(
+                        content = cur,
+                        telemetry = "$tok tok · ${cur.toByteArray().size} B"
+                    )
+                    delay(20)
+                }
+                val finalStr = builder.toString()
+                val tok = (finalStr.length / 4).coerceAtLeast(1)
+                turns[assistantIdx] = turns[assistantIdx].copy(
+                    content = finalStr,
+                    telemetry = "✓ $tok tok · ${finalStr.toByteArray().size} B"
+                )
+            } else {
+                try {
+                    val reply = withContext(Dispatchers.IO) {
+                        requestCloudLlm(provider, modelName, apiKey, systemPrompt, promptContent)
+                    }
+                    val tok = (reply.length / 4).coerceAtLeast(1)
+                    turns[assistantIdx] = turns[assistantIdx].copy(
+                        content = reply,
+                        telemetry = "✓ $tok tok · ${reply.toByteArray().size} B"
+                    )
+                } catch (e: Exception) {
+                    val errMdui = "::: negativeCard\n### ⚠️ LLM Request Failed\n${e.message ?: "Error"}\n:::"
+                    turns[assistantIdx] = turns[assistantIdx].copy(
+                        content = errMdui,
+                        telemetry = "Error"
+                    )
+                }
+            }
+            isStreaming = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (turns.isEmpty()) {
+            sendTurn(starterPrompts[0].second)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        // Provider & Starter Chips Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = true,
+                onClick = { showConfigDialog = true },
+                label = { Text(provider.label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFFEEF2FF),
+                    selectedLabelColor = Color(0xFF4338CA)
+                )
+            )
+            starterPrompts.forEach { (label, prompt) ->
+                FilterChip(
+                    selected = false,
+                    onClick = { sendTurn(prompt) },
+                    label = { Text(label, fontSize = 11.sp) }
+                )
+            }
+        }
+
+        // Chat Stream
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(scrollState)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            turns.forEachIndexed { idx, turn ->
+                if (turn.isUser) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = if (turn.isActionTurn) "⚡ Bidirectional UI Action → LLM" else "You",
+                                fontSize = 10.sp,
+                                color = Color(0xFF6B7280)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (turn.isActionTurn) Color(0xFF1E293B) else Color(0xFF2563EB))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = turn.content,
+                                    color = Color.White,
+                                    fontSize = if (turn.isActionTurn) 11.sp else 13.sp,
+                                    fontFamily = if (turn.isActionTurn) FontFamily.Monospace else FontFamily.Default
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "🤖 A-MDUI Agent ($modelName)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF4B5563)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                if (turn.telemetry.isNotEmpty()) {
+                                    Text(
+                                        text = turn.telemetry,
+                                        fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFF059669)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.weight(1f))
+                                TextButton(
+                                    onClick = {
+                                        turns[idx] = turn.copy(showRawSource = !turn.showRawSource)
+                                    }
+                                ) {
+                                    Text(
+                                        text = if (turn.showRawSource) "Preview UI" else "Raw .mdui",
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+
+                            if (turn.showRawSource) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF0F172A))
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        text = turn.content,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        color = Color(0xFFA5B4FC)
+                                    )
+                                }
+                            } else {
+                                val stateHolder = turnStates.getOrPut(turn.id) { mutableStateOf(emptyMap()) }
+                                MarkdownView(
+                                    markdown = turn.content,
+                                    state = stateHolder,
+                                    onAction = { action ->
+                                        val trigger = action.trigger
+                                        val currentMap = stateHolder.value.mapValues { entry -> entry.value.asString() }
+                                        when (trigger) {
+                                            is MarkdownAction.Trigger.Submit -> {
+                                                onToast("Submitted form to LLM Agent")
+                                                sendTurn("", "submit", currentMap)
+                                            }
+                                            is MarkdownAction.Trigger.Action -> {
+                                                onToast("Dispatched [${trigger.payload}] to LLM Agent")
+                                                sendTurn("", trigger.payload, currentMap)
+                                            }
+                                            else -> {}
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Composer Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it },
+                placeholder = { Text("Ask agent to generate any .mdui screen...", fontSize = 12.sp) },
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    val t = inputText.trim()
+                    if (t.isNotEmpty()) {
+                        inputText = ""
+                        sendTurn(t)
+                    }
+                },
+                enabled = !isStreaming && inputText.isNotBlank()
+            ) {
+                Text(if (isStreaming) "..." else "Send")
+            }
+        }
+    }
+
+    if (showConfigDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfigDialog = false },
+            title = { Text("LLM Agent Configuration", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Select Provider:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    AndroidLlmProvider.values().forEach { p ->
+                        OutlinedButton(
+                            onClick = {
+                                provider = p
+                                modelName = p.defaultModel
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (provider == p) "✓ ${p.label}" else p.label, fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = modelName,
+                        onValueChange = { modelName = it },
+                        label = { Text("Model ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (provider.requiresKey) {
+                        OutlinedTextField(
+                            value = apiKey,
+                            onValueChange = { apiKey = it },
+                            label = { Text("API Key") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("~220-Token System Prompt:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = systemPrompt,
+                        onValueChange = { systemPrompt = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showConfigDialog = false }) {
+                    Text("Done")
+                }
+            }
+        )
+    }
+}
+
+private fun requestCloudLlm(
+    provider: AndroidLlmProvider,
+    model: String,
+    apiKey: String,
+    systemPrompt: String,
+    userPrompt: String
+): String {
+    return when (provider) {
+        AndroidLlmProvider.Simulated -> simulatedMduiResponse(userPrompt, null, null)
+        AndroidLlmProvider.Gemini -> {
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                doOutput = true
+            }
+            val body = JSONObject().apply {
+                put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                put("contents", JSONArray().put(JSONObject().apply {
+                    put("role", "user")
+                    put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
+                }))
+            }
+            OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+            val text = conn.inputStream.bufferedReader().readText()
+            val json = JSONObject(text)
+            json.getJSONArray("candidates")
+                .getJSONObject(0)
+                .getJSONObject("content")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+        }
+        AndroidLlmProvider.OpenAI, AndroidLlmProvider.Ollama -> {
+            val endpoint = if (provider == AndroidLlmProvider.Ollama) {
+                "http://10.0.2.2:11434/v1/chat/completions"
+            } else {
+                "https://api.openai.com/v1/chat/completions"
+            }
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                if (provider == AndroidLlmProvider.OpenAI) {
+                    setRequestProperty("Authorization", "Bearer $apiKey")
+                }
+                doOutput = true
+            }
+            val body = JSONObject().apply {
+                put("model", model)
+                put("messages", JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", systemPrompt))
+                    put(JSONObject().put("role", "user").put("content", userPrompt))
+                })
+            }
+            OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+            val text = conn.inputStream.bufferedReader().readText()
+            JSONObject(text)
+                .getJSONArray("choices")
+                .getJSONObject(0)
+                .getJSONObject("message")
+                .getString("content")
+        }
+        AndroidLlmProvider.Claude -> {
+            val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("x-api-key", apiKey)
+                setRequestProperty("anthropic-version", "2023-06-01")
+                doOutput = true
+            }
+            val body = JSONObject().apply {
+                put("model", model)
+                put("max_tokens", 2048)
+                put("system", JSONArray().put(JSONObject().apply {
+                    put("type", "text")
+                    put("text", systemPrompt)
+                    put("cache_control", JSONObject().put("type", "ephemeral"))
+                }))
+                put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", userPrompt)))
+            }
+            OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+            val text = conn.inputStream.bufferedReader().readText()
+            JSONObject(text)
+                .getJSONArray("content")
+                .getJSONObject(0)
+                .getString("text")
+        }
+    }
+}
+
+private fun simulatedMduiResponse(
+    userText: String,
+    actionName: String?,
+    actionState: Map<String, String>?
+): String {
+    if (actionName != null && actionState != null) {
+        if (actionName == "searchFlights") {
+            val dest = actionState["destination"] ?: "Tokyo (HND)"
+            val cabin = actionState["cabin"] ?: "business"
+            val pax = actionState["passengers"] ?: "2"
+            return """
+                @selectedFlight("NH-107")
+                @seatPref("Window")
+
+                ::: card
+                ### ✈️ Select Outbound Flight to $dest
+                Showing availability for **$pax passenger(s)** in **${cabin.uppercase()}** class.
+
+                ??? selectedFlight
+                typeOf: segmented
+                options: ["NH-107", "JL-005", "UA-837"]
+                label: Select Flight
+                ???
+
+                ??? seatPref
+                typeOf: segmented
+                options: ["Window", "Aisle", "Suite Pair"]
+                label: Seat Preference
+                ???
+
+                [Issue Instant Boarding Pass](action:issueBoardingPass){primary}
+                :::
+            """.trimIndent()
+        }
+        if (actionName == "issueBoardingPass") {
+            val flight = actionState["selectedFlight"] ?: "NH-107"
+            val seat = actionState["seatPref"] ?: "Window"
+            return """
+                @gateCountdown(1800)
+                ::: positiveCard
+                ### ✅ Boarding Pass Issued · $flight
+                Seat: **$seat** · Priority Group 1 · Gate Closes In: **{{ gateCountdown || countdown }}**
+                :::
+            """.trimIndent()
+        }
+        val summary = actionState.entries.joinToString("\n") { "- **${it.key}**: `${it.value}`" }
+        return """
+            ::: positiveCard
+            ### ✅ Action Received by Agent: `$actionName`
+            ${if (summary.isEmpty()) "- Confirmed" else summary}
+            :::
+        """.trimIndent()
+    }
+
+    val lower = userText.lowercase()
+    if (lower.contains("store") || lower.contains("product")) {
+        return """
+            @selectedProduct("Pro Wireless Headphones")
+            @qty(1)
+            @price(299)
+
+            ::: card
+            # 🛍️ Tech Store & Express Checkout
+            ??? selectedProduct
+            typeOf: segmented
+            options: ["Pro Wireless Headphones", "Mechanical Keyboard 75%", "4K OLED Monitor"]
+            label: Select Hardware
+            ???
+
+            ??? qty
+            typeOf: slider
+            min: 1
+            max: 5
+            label: Quantity (@qty)
+            ???
+
+            Total: **{{ qty * price || currency }}**
+
+            [Complete Express Order](action:submit){primary}
+            :::
+        """.trimIndent()
+    }
+
+    if (lower.contains("account") || lower.contains("signup") || lower.contains("validation")) {
+        return """
+            @accountType("business")
+            @workEmail("alex@acme.io")
+            @taxId("12-3456789")
+
+            ::: card
+            # 🔐 Enterprise Workspace Signup
+            ??? accountType
+            typeOf: segmented
+            options: ["personal", "business"]
+            label: Account Type
+            ???
+
+            ??? workEmail
+            typeOf: email
+            label: Work Email
+            required: true
+            /// workEmail: empty -> "Work email is required"
+            ???
+
+            ::: card if: @accountType == "business"
+            ??? taxId
+            typeOf: text
+            label: US EIN (XX-XXXXXXX)
+            required: true
+            /// taxId: !matches("^[0-9]{2}-[0-9]{7}$") -> "Invalid EIN format"
+            ???
+            :::
+
+            [Create Verified Account](action:submit){primary}
+            :::
+        """.trimIndent()
+    }
+
+    if (lower.contains("dashboard") || lower.contains("saas") || lower.contains("chart")) {
+        return """
+            @region("Global")
+            @nodes(6)
+
+            ::: card
+            # 📊 CloudPulse Executive Telemetry
+            ??? region
+            typeOf: segmented
+            options: ["Global", "US-East", "EU-Central", "AP-Tokyo"]
+            label: Region
+            ???
+
+            Active Region: **{{ region }}** · Cluster Cost: **{{ nodes * 140 || currency }}/mo**
+
+            ::: barChart
+            | Region | Requests (M) |
+            |---|---|
+            | US-East | 48.2 |
+            | EU-Central | 34.6 |
+            | AP-Tokyo | 29.1 |
+            :::
+
+            [+1 Node](action:set:nodes={{nodes+1}}){secondary}
+            [Dispatch SLA Report](action:submit){primary}
+            :::
+        """.trimIndent()
+    }
+
+    return """
+        @destination("Tokyo (HND)")
+        @cabin("business")
+        @passengers(2)
+
+        ::: card
+        # ✈️ AI Flight Concierge
+        ??? destination
+        typeOf: picker
+        options: ["Tokyo (HND)", "London (LHR)", "Singapore (SIN)"]
+        label: Destination
+        ???
+
+        ??? cabin
+        typeOf: segmented
+        options: ["economy", "business", "first"]
+        label: Cabin Class
+        ???
+
+        ??? passengers
+        typeOf: slider
+        min: 1
+        max: 6
+        label: Passengers (@passengers)
+        ???
+
+        ::: positiveCard if: @cabin == "business"
+        👑 **Business Class**: Lie-flat pod + Lounge access included.
+        :::
+
+        Estimated Total: **{{ passengers * 890 || currency }}**
+
+        [Search Available Flights](action:searchFlights){primary}
+        :::
+    """.trimIndent()
+}

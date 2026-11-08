@@ -137,6 +137,7 @@ enum class DemoDocument(
     Guide("Syntax Guide", "Reference Documentation", "Guide", "md", true),
     Showcase("Showcase", "Full Feature Tour", "Showcase", "mdui", true),
     Examples("Examples Index", "Case Studies & Workflows", "Examples", "mdui", true),
+    AIChat("AI Chat", "Live LLM Agent Studio", "Showcase", "mdui", true),
 
     // Specific Case Studies
     Store("Store Demo", "Global Broadband Flow", "Sample", "mdui"),
@@ -148,7 +149,7 @@ enum class DemoDocument(
     Charts("Charts Demo", "Visual Data Analytics", "Charts", "mdui");
 
     companion object {
-        val primaryTabs = listOf(Guide, Showcase, Examples)
+        val primaryTabs = listOf(Guide, Showcase, Examples, AIChat)
         val exampleDemos = listOf(Albums, Store, Dashboard, Checkout, Todo, Survey, Charts)
     }
 }
@@ -452,7 +453,9 @@ fun DemoApp() {
                 )
 
                 CompositionLocalProvider(LocalDensity provides adjustedDensity) {
-                    if (viewMode == ViewMode.Preview) {
+                    if (activeDocument == DemoDocument.AIChat) {
+                        AIChatScreen(onToast = ::showToast)
+                    } else if (viewMode == ViewMode.Preview) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
