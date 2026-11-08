@@ -529,6 +529,20 @@ fun AIChatScreen(onToast: (String) -> Unit) {
     }
 }
 
+private fun stripOuterFence(text: String): String {
+    var trimmed = text.trim()
+    if (trimmed.startsWith("```")) {
+        val firstNewline = trimmed.indexOf('\n')
+        if (firstNewline != -1) {
+            trimmed = trimmed.substring(firstNewline + 1)
+        }
+        if (trimmed.endsWith("```")) {
+            trimmed = trimmed.dropLast(3).trim()
+        }
+    }
+    return trimmed
+}
+
 private fun requestCloudLlm(
     provider: AndroidLlmProvider,
     model: String,
@@ -536,10 +550,12 @@ private fun requestCloudLlm(
     systemPrompt: String,
     userPrompt: String
 ): String {
+    val cleanModel = model.trim()
+    val cleanKey = apiKey.trim()
     return when (provider) {
         AndroidLlmProvider.Simulated -> simulatedMduiResponse(userPrompt, null, null)
         AndroidLlmProvider.Gemini -> {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$cleanKey")
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
@@ -553,14 +569,31 @@ private fun requestCloudLlm(
                 }))
             }
             OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-            val text = conn.inputStream.bufferedReader().readText()
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.readText() ?: ""
             val json = JSONObject(text)
-            json.getJSONArray("candidates")
+            if (json.has("error")) {
+                val errMsg = json.optJSONObject("error")?.optString("message") ?: "Gemini HTTP ${conn.responseCode}"
+                throw IllegalStateException(errMsg)
+            }
+            val parts = json.getJSONArray("candidates")
                 .getJSONObject(0)
                 .getJSONObject("content")
                 .getJSONArray("parts")
-                .getJSONObject(0)
-                .getString("text")
+            val nonThought = StringBuilder()
+            val allText = StringBuilder()
+            for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                val t = p.optString("text", "")
+                if (t.isNotEmpty()) {
+                    allText.append(t)
+                    if (!p.optBoolean("thought", false)) {
+                        nonThought.append(t)
+                    }
+                }
+            }
+            val combined = if (nonThought.isNotEmpty()) nonThought.toString() else allText.toString()
+            stripOuterFence(combined).ifEmpty { "::: card\nNo response from Gemini ($cleanModel)\n:::" }
         }
         AndroidLlmProvider.OpenAI, AndroidLlmProvider.Ollama -> {
             val endpoint = if (provider == AndroidLlmProvider.Ollama) {
@@ -572,35 +605,41 @@ private fun requestCloudLlm(
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 if (provider == AndroidLlmProvider.OpenAI) {
-                    setRequestProperty("Authorization", "Bearer $apiKey")
+                    setRequestProperty("Authorization", "Bearer $cleanKey")
                 }
                 doOutput = true
             }
             val body = JSONObject().apply {
-                put("model", model)
+                put("model", cleanModel)
                 put("messages", JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", systemPrompt))
                     put(JSONObject().put("role", "user").put("content", userPrompt))
                 })
             }
             OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-            val text = conn.inputStream.bufferedReader().readText()
-            JSONObject(text)
-                .getJSONArray("choices")
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.readText() ?: ""
+            val json = JSONObject(text)
+            if (json.has("error")) {
+                val errMsg = json.optJSONObject("error")?.optString("message") ?: "OpenAI HTTP ${conn.responseCode}"
+                throw IllegalStateException(errMsg)
+            }
+            val raw = json.getJSONArray("choices")
                 .getJSONObject(0)
                 .getJSONObject("message")
                 .getString("content")
+            stripOuterFence(raw)
         }
         AndroidLlmProvider.Claude -> {
             val conn = (URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("x-api-key", apiKey)
+                setRequestProperty("x-api-key", cleanKey)
                 setRequestProperty("anthropic-version", "2023-06-01")
                 doOutput = true
             }
             val body = JSONObject().apply {
-                put("model", model)
+                put("model", cleanModel)
                 put("max_tokens", 2048)
                 put("system", JSONArray().put(JSONObject().apply {
                     put("type", "text")
@@ -610,11 +649,17 @@ private fun requestCloudLlm(
                 put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", userPrompt)))
             }
             OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-            val text = conn.inputStream.bufferedReader().readText()
-            JSONObject(text)
-                .getJSONArray("content")
+            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.readText() ?: ""
+            val json = JSONObject(text)
+            if (json.has("error")) {
+                val errMsg = json.optJSONObject("error")?.optString("message") ?: "Claude HTTP ${conn.responseCode}"
+                throw IllegalStateException(errMsg)
+            }
+            val raw = json.getJSONArray("content")
                 .getJSONObject(0)
                 .getString("text")
+            stripOuterFence(raw)
         }
     }
 }
