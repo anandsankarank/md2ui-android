@@ -555,45 +555,71 @@ private fun requestCloudLlm(
     return when (provider) {
         AndroidLlmProvider.Simulated -> simulatedMduiResponse(userPrompt, null, null)
         AndroidLlmProvider.Gemini -> {
-            val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$cleanModel:generateContent?key=$cleanKey")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                doOutput = true
-            }
-            val body = JSONObject().apply {
-                put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
-                put("contents", JSONArray().put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
-                }))
-            }
-            OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
-            val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader()?.readText() ?: ""
-            val json = JSONObject(text)
-            if (json.has("error")) {
-                val errMsg = json.optJSONObject("error")?.optString("message") ?: "Gemini HTTP ${conn.responseCode}"
-                throw IllegalStateException(errMsg)
-            }
-            val parts = json.getJSONArray("candidates")
-                .getJSONObject(0)
-                .getJSONObject("content")
-                .getJSONArray("parts")
-            val nonThought = StringBuilder()
-            val allText = StringBuilder()
-            for (i in 0 until parts.length()) {
-                val p = parts.getJSONObject(i)
-                val t = p.optString("text", "")
-                if (t.isNotEmpty()) {
-                    allText.append(t)
-                    if (!p.optBoolean("thought", false)) {
-                        nonThought.append(t)
+            val isVertexKey = cleanKey.startsWith("AQ.")
+            val candidateModels = if (cleanModel == "gemini-2.5-flash") listOf(cleanModel) else listOf(cleanModel, "gemini-2.5-flash")
+            var lastErr: Exception? = null
+            for (m in candidateModels) {
+                val endpoints = if (isVertexKey) {
+                    listOf(
+                        "https://aiplatform.googleapis.com/v1/publishers/google/models/$m:generateContent?key=$cleanKey",
+                        "https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent?key=$cleanKey"
+                    )
+                } else {
+                    listOf(
+                        "https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent?key=$cleanKey",
+                        "https://aiplatform.googleapis.com/v1/publishers/google/models/$m:generateContent?key=$cleanKey"
+                    )
+                }
+                for (endpoint in endpoints) {
+                    try {
+                        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 30000
+                            readTimeout = 90000
+                            setRequestProperty("Content-Type", "application/json")
+                            doOutput = true
+                        }
+                        val body = JSONObject().apply {
+                            put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                            put("contents", JSONArray().put(JSONObject().apply {
+                                put("role", "user")
+                                put("parts", JSONArray().put(JSONObject().put("text", userPrompt)))
+                            }))
+                        }
+                        OutputStreamWriter(conn.outputStream).use { it.write(body.toString()) }
+                        val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                        val text = stream?.bufferedReader()?.readText() ?: ""
+                        val json = JSONObject(text)
+                        if (json.has("error")) {
+                            val errMsg = json.optJSONObject("error")?.optString("message") ?: "Gemini HTTP ${conn.responseCode}"
+                            lastErr = IllegalStateException("HTTP ${conn.responseCode} ($m): $errMsg")
+                            continue
+                        }
+                        val parts = json.getJSONArray("candidates")
+                            .getJSONObject(0)
+                            .getJSONObject("content")
+                            .getJSONArray("parts")
+                        val nonThought = StringBuilder()
+                        val allText = StringBuilder()
+                        for (i in 0 until parts.length()) {
+                            val p = parts.getJSONObject(i)
+                            val t = p.optString("text", "")
+                            if (t.isNotEmpty()) {
+                                allText.append(t)
+                                if (!p.optBoolean("thought", false)) {
+                                    nonThought.append(t)
+                                }
+                            }
+                        }
+                        val combined = if (nonThought.isNotEmpty()) nonThought.toString() else allText.toString()
+                        val cleaned = stripOuterFence(combined)
+                        if (cleaned.isNotEmpty()) return cleaned
+                    } catch (e: Exception) {
+                        lastErr = e
                     }
                 }
             }
-            val combined = if (nonThought.isNotEmpty()) nonThought.toString() else allText.toString()
-            stripOuterFence(combined).ifEmpty { "::: card\nNo response from Gemini ($cleanModel)\n:::" }
+            throw lastErr ?: IllegalStateException("Could not reach Gemini API with model '$cleanModel'")
         }
         AndroidLlmProvider.OpenAI, AndroidLlmProvider.Ollama -> {
             val endpoint = if (provider == AndroidLlmProvider.Ollama) {
