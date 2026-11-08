@@ -40,7 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -117,6 +120,7 @@ Respond with the next interactive .mdui screen reflecting their submitted state.
 fun AIChatScreen(onToast: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    val clipboardManager = LocalClipboardManager.current
 
     val turns = remember { mutableStateListOf<ChatTurn>() }
     val turnStates = remember { mutableStateMapOf<Int, MutableState<Map<String, MarkdownVariable>>>() }
@@ -331,6 +335,9 @@ fun AIChatScreen(onToast: (String) -> Unit) {
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(if (turn.isActionTurn) Color(0xFF1E293B) else Color(0xFF2563EB))
+                                    .clickable {
+                                        clipboardManager.setText(AnnotatedString(turn.content))
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(
@@ -369,6 +376,13 @@ fun AIChatScreen(onToast: (String) -> Unit) {
                                     )
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
+                                TextButton(
+                                    onClick = {
+                                        clipboardManager.setText(AnnotatedString(turn.content))
+                                    }
+                                ) {
+                                    Text("📋 Copy .mdui", fontSize = 11.sp)
+                                }
                                 TextButton(
                                     onClick = {
                                         turns[idx] = turn.copy(showRawSource = !turn.showRawSource)
