@@ -90,7 +90,7 @@ In addition to standard Markdown (# headings, **bold**, lists, | tables |), use 
    @cabin("economy")  @passengers(2)  @items([{"id":"1","name":"Pro Plan","price":49}])
 2. INTERPOLATION ({{ }}): Inline variables, math, fallbacks, filters, and styles:
    {{ passengers * 199 | 0 | currency }{.bold, #38bdf8}} (Filters: currency, percent, date, relativeTime, countdown, uppercase)
-3. CONTAINERS (:::): Wrap sections in ::: card, ::: grid (auto-responsive; NEVER add cols or columns), ::: row, ::: flow, ::: auto, ::: hero, or ::: barChart / ::: lineChart / ::: pieChart (with a pipe table inside). Close every container with :::. Add conditionals via ::: card if: @cabin == "business".
+3. CONTAINERS (:::): Wrap sections in ::: card, ::: grid (auto-responsive for side-by-side cards), ::: row, ::: flow (for buttons & tags), ::: auto, ::: hero, or ::: barChart / ::: lineChart / ::: pieChart (with a pipe table inside). Close every container with :::. Stack mutually exclusive conditional views directly (never wrap conditional tabs inside ::: grid). Add conditionals via ::: card if: @cabin == "business".
 4. INPUTS (???): Interactive form controls bound to @id:
    ??? cabin
    typeOf: segmented
