@@ -44,6 +44,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -74,12 +78,18 @@ enum class AndroidLlmProvider(
     Ollama("🦙 Local Ollama", "llama3.2", false, "No API Key Required")
 }
 
+enum class TurnDisplayMode(val label: String) {
+    Preview("UI"),
+    Edit("Edit"),
+    Split("Split")
+}
+
 data class ChatTurn(
     val id: Int,
     val isUser: Boolean,
     val content: String,
     val isActionTurn: Boolean = false,
-    val showRawSource: Boolean = false,
+    val displayMode: TurnDisplayMode = TurnDisplayMode.Preview,
     val telemetry: String = ""
 )
 
@@ -366,7 +376,7 @@ fun AIChatScreen(onToast: (String) -> Unit) {
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF4B5563)
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 if (turn.telemetry.isNotEmpty()) {
                                     Text(
                                         text = turn.telemetry,
@@ -379,58 +389,196 @@ fun AIChatScreen(onToast: (String) -> Unit) {
                                 TextButton(
                                     onClick = {
                                         clipboardManager.setText(AnnotatedString(turn.content))
-                                    }
+                                        onToast("✓ Copied .mdui markup")
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
-                                    Text("📋 Copy .mdui", fontSize = 11.sp)
+                                    Text("📋 Copy", fontSize = 11.sp)
                                 }
-                                TextButton(
-                                    onClick = {
-                                        turns[idx] = turn.copy(showRawSource = !turn.showRawSource)
-                                    }
+
+                                // Mode selector: [UI | Edit | Split]
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFFF3F4F6))
+                                        .padding(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = if (turn.showRawSource) "Preview UI" else "Raw .mdui",
-                                        fontSize = 11.sp
-                                    )
+                                    TurnDisplayMode.values().forEach { mode ->
+                                        val isSelected = turn.displayMode == mode
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(if (isSelected) Color.White else Color.Transparent)
+                                                .clickable {
+                                                    turns[idx] = turn.copy(displayMode = mode)
+                                                }
+                                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = mode.label,
+                                                fontSize = 10.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (isSelected) Color(0xFF2563EB) else Color(0xFF4B5563)
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
-                            if (turn.showRawSource) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF0F172A))
-                                        .padding(10.dp)
-                                ) {
-                                    Text(
-                                        text = turn.content,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 11.sp,
-                                        color = Color(0xFFA5B4FC)
+                            when (turn.displayMode) {
+                                TurnDisplayMode.Preview -> {
+                                    val stateHolder = turnStates.getOrPut(turn.id) { mutableStateOf(emptyMap()) }
+                                    MarkdownView(
+                                        markdown = turn.content,
+                                        state = stateHolder,
+                                        onAction = { action ->
+                                            val trigger = action.trigger
+                                            val currentMap = stateHolder.value.mapValues { entry -> entry.value.asString() }
+                                            when (trigger) {
+                                                is MarkdownAction.Trigger.Submit -> {
+                                                    onToast("Submitted form to LLM Agent")
+                                                    sendTurn("", "submit", currentMap)
+                                                }
+                                                is MarkdownAction.Trigger.Action -> {
+                                                    onToast("Dispatched [${trigger.payload}] to LLM Agent")
+                                                    sendTurn("", trigger.payload, currentMap)
+                                                }
+                                                else -> {}
+                                            }
+                                        }
                                     )
                                 }
-                            } else {
-                                val stateHolder = turnStates.getOrPut(turn.id) { mutableStateOf(emptyMap()) }
-                                MarkdownView(
-                                    markdown = turn.content,
-                                    state = stateHolder,
-                                    onAction = { action ->
-                                        val trigger = action.trigger
-                                        val currentMap = stateHolder.value.mapValues { entry -> entry.value.asString() }
-                                        when (trigger) {
-                                            is MarkdownAction.Trigger.Submit -> {
-                                                onToast("Submitted form to LLM Agent")
-                                                sendTurn("", "submit", currentMap)
-                                            }
-                                            is MarkdownAction.Trigger.Action -> {
-                                                onToast("Dispatched [${trigger.payload}] to LLM Agent")
-                                                sendTurn("", trigger.payload, currentMap)
-                                            }
-                                            else -> {}
+                                TurnDisplayMode.Edit -> {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF0F172A))
+                                            .padding(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "✎ Live .mdui Editor",
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF38BDF8)
+                                            )
+                                            Spacer(modifier = Modifier.weight(1f))
+                                            val lines = turn.content.lines().size
+                                            val bytes = turn.content.toByteArray(Charsets.UTF_8).size
+                                            Text(
+                                                text = "$lines lines · $bytes B",
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 10.sp,
+                                                color = Color(0xFF94A3B8)
+                                            )
                                         }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        BasicTextField(
+                                            value = turn.content,
+                                            onValueChange = { newContent ->
+                                                turns[idx] = turn.copy(content = newContent)
+                                            },
+                                            textStyle = TextStyle(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 11.sp,
+                                                color = Color(0xFFA5B4FC),
+                                                lineHeight = 16.sp
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
                                     }
-                                )
+                                }
+                                TurnDisplayMode.Split -> {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color(0xFF0F172A))
+                                                .padding(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "✎ Live .mdui Editor (Top)",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF38BDF8)
+                                                )
+                                                Spacer(modifier = Modifier.weight(1f))
+                                                val lines = turn.content.lines().size
+                                                val bytes = turn.content.toByteArray(Charsets.UTF_8).size
+                                                Text(
+                                                    text = "$lines lines · $bytes B",
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 10.sp,
+                                                    color = Color(0xFF94A3B8)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            BasicTextField(
+                                                value = turn.content,
+                                                onValueChange = { newContent ->
+                                                    turns[idx] = turn.copy(content = newContent)
+                                                },
+                                                textStyle = TextStyle(
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFFA5B4FC),
+                                                    lineHeight = 16.sp
+                                                ),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+
+                                        HorizontalDivider(color = Color(0xFFE5E7EB), thickness = 1.dp)
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "✨ Live Rendered UI (Auto-Recomputing)",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF6B7280)
+                                            )
+                                        }
+
+                                        val stateHolder = turnStates.getOrPut(turn.id) { mutableStateOf(emptyMap()) }
+                                        MarkdownView(
+                                            markdown = turn.content,
+                                            state = stateHolder,
+                                            onAction = { action ->
+                                                val trigger = action.trigger
+                                                val currentMap = stateHolder.value.mapValues { entry -> entry.value.asString() }
+                                                when (trigger) {
+                                                    is MarkdownAction.Trigger.Submit -> {
+                                                        onToast("Submitted form to LLM Agent")
+                                                        sendTurn("", "submit", currentMap)
+                                                    }
+                                                    is MarkdownAction.Trigger.Action -> {
+                                                        onToast("Dispatched [${trigger.payload}] to LLM Agent")
+                                                        sendTurn("", trigger.payload, currentMap)
+                                                    }
+                                                    else -> {}
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

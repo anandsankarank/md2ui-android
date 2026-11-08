@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -35,6 +37,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.lightColorScheme
@@ -67,6 +71,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
@@ -156,7 +161,100 @@ enum class DemoDocument(
 
 enum class ViewMode(val label: String) {
     Preview("Preview"),
-    Markdown("Markdown")
+    Editor("Live Edit"),
+    Split("Split")
+}
+
+@Composable
+fun LiveMduiEditor(
+    content: String,
+    onContentChange: (String) -> Unit,
+    filename: String,
+    modifier: Modifier = Modifier,
+    onReset: (() -> Unit)? = null
+) {
+    val clipboardManager = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
+    var isCopied by remember { mutableStateOf(false) }
+    val lineCount = remember(content) { content.lines().size }
+    val byteCount = remember(content) { content.toByteArray(Charsets.UTF_8).size }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF0F172A))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFF1E293B))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "✎ $filename",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF38BDF8)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "$lineCount lines · $byteCount B",
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
+                color = Color(0xFF94A3B8)
+            )
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (onReset != null) {
+                TextButton(
+                    onClick = onReset,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text("Reset", fontSize = 11.sp, color = Color(0xFFCBD5E1))
+                }
+            }
+
+            TextButton(
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(content))
+                    isCopied = true
+                    coroutineScope.launch {
+                        delay(2000)
+                        isCopied = false
+                    }
+                },
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = if (isCopied) "✓ Copied" else "📋 Copy",
+                    fontSize = 11.sp,
+                    color = if (isCopied) Color(0xFF34D399) else Color(0xFFCBD5E1)
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp)
+        ) {
+            BasicTextField(
+                value = content,
+                onValueChange = onContentChange,
+                textStyle = TextStyle(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    color = Color(0xFFE2E8F0),
+                    lineHeight = 18.sp
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -455,83 +553,90 @@ fun DemoApp() {
                 CompositionLocalProvider(LocalDensity provides adjustedDensity) {
                     if (activeDocument == DemoDocument.AIChat) {
                         AIChatScreen(onToast = ::showToast)
-                    } else if (viewMode == ViewMode.Preview) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 10.dp)
-                        ) {
-                            MarkdownView(
-                                markdown = markdownContent,
-                                state = state,
-                                onAction = handleAction
-                            )
-                        }
                     } else {
-                        // Raw Markdown Source View with Copy Action
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                    .background(Color(0xFFE5E7EB))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${activeDocument.filename}.${activeDocument.ext}",
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF374151)
-                                )
-                                Spacer(modifier = Modifier.weight(1f))
-                                FilterChip(
-                                    selected = isCopied,
-                                    onClick = {
-                                        clipboardManager.setText(AnnotatedString(markdownContent))
-                                        isCopied = true
-                                        showToast("Markdown copied to clipboard!")
-                                        coroutineScope.launch {
-                                            delay(2000)
-                                            isCopied = false
+                        when (viewMode) {
+                            ViewMode.Preview -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    MarkdownView(
+                                        markdown = markdownContent,
+                                        state = state,
+                                        onAction = handleAction
+                                    )
+                                }
+                            }
+                            ViewMode.Editor -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    LiveMduiEditor(
+                                        content = markdownContent,
+                                        onContentChange = { markdownContent = it },
+                                        filename = "${activeDocument.filename}.${activeDocument.ext}",
+                                        onReset = {
+                                            markdownContent = MarkdownDocumentLoader.load(
+                                                context,
+                                                activeDocument.filename,
+                                                activeDocument.ext
+                                            )
                                         }
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                                            contentDescription = null,
-                                            tint = if (isCopied) Color(0xFF059669) else Color(0xFF4B5563)
-                                        )
-                                    },
-                                    label = {
+                                    )
+                                }
+                            }
+                            ViewMode.Split -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    LiveMduiEditor(
+                                        content = markdownContent,
+                                        onContentChange = { markdownContent = it },
+                                        filename = "${activeDocument.filename}.${activeDocument.ext}",
+                                        modifier = Modifier.weight(1f),
+                                        onReset = {
+                                            markdownContent = MarkdownDocumentLoader.load(
+                                                context,
+                                                activeDocument.filename,
+                                                activeDocument.ext
+                                            )
+                                        }
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    HorizontalDivider(color = Color(0xFFE5E7EB), thickness = 1.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
-                                            text = if (isCopied) "Copied" else "Copy Markdown",
-                                            fontSize = 11.sp
+                                            text = "✨ Live Rendered UI (Auto-Recomputing)",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF6B7280)
                                         )
                                     }
-                                )
-                            }
-                            SelectionContainer(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp))
-                                    .background(Color(0xFF1E293B))
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(16.dp)
-                            ) {
-                                Text(
-                                    text = markdownContent,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFE2E8F0),
-                                    lineHeight = 18.sp
-                                )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1.2f)
+                                            .fillMaxWidth()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(vertical = 4.dp)
+                                    ) {
+                                        MarkdownView(
+                                            markdown = markdownContent,
+                                            state = state,
+                                            onAction = handleAction
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
