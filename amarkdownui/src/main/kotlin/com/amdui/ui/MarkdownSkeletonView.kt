@@ -71,6 +71,10 @@ fun MarkdownSkeletonView(
     val itemCount = if (group.children.isNotEmpty()) group.children.size else 3
 
     val isCard = group.style is MarkdownGroup.Style.Skeleton ||
+            group.style is MarkdownGroup.Style.Card ||
+            group.style is MarkdownGroup.Style.PositiveCard ||
+            group.style is MarkdownGroup.Style.NegativeCard ||
+            group.style is MarkdownGroup.Style.NeutralCard ||
             group.attributes["card"] == "true" ||
             group.attributes["style"]?.contains("card") == true
 

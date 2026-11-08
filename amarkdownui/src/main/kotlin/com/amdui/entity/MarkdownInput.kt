@@ -32,6 +32,9 @@ data class MarkdownInput(
     val attributes: Map<String, String> = emptyMap()
 ) {
     val inputId: String get() = attributes["group"] ?: id
+    val isDisabled: Boolean
+        get() = attributes["disabled"]?.equals("true", ignoreCase = true) == true ||
+            attributes["enabled"]?.equals("false", ignoreCase = true) == true
 
     data class Option(
         val id: String,
@@ -43,6 +46,7 @@ data class MarkdownInput(
     enum class InputType {
         Text,
         Email,
+        Phone,
         Password,
         Number,
         Toggle,
@@ -58,8 +62,9 @@ data class MarkdownInput(
         companion object {
             fun fromString(str: String): InputType = when (str.trim().lowercase()) {
                 "email" -> Email
+                "phone", "tel", "telephone" -> Phone
                 "password" -> Password
-                "number" -> Number
+                "number", "decimal" -> Number
                 "toggle", "switch" -> Toggle
                 "slider" -> Slider
                 "date", "datepicker" -> DatePicker

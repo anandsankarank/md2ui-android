@@ -158,13 +158,23 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
         // If it's a single token, it's a standard multi-line opener (e.g. `??? username`)
         if (tokens.size <= 1) return false
 
-        // If it's "id: typeOf", it's a multi-line header
+        // If it's "id: typeOf" with only a single type word following ':', it's a multi-line header
         if (tokens.size == 2 && tokens[0].endsWith(":") && !tokens[1].contains(":") && !tokens[1].contains("=") && !tokens[1].startsWith("\"") && !tokens[1].startsWith("'")) {
             return false
         }
 
-        // Single line declaration has a quoted label or attributes (like group:, placeholder=, etc.)
-        return spec.contains('"') || spec.contains('\'') || spec.contains("group:") || spec.contains("placeholder=") || spec.contains("default=")
+        // Single line declaration has a quoted label or key: value / key=value attributes
+        if (spec.contains('"') || spec.contains('\'') || spec.contains('=')) {
+            return true
+        }
+        // Any token after the first containing ':' (e.g. `value: 65`, `group:name`, `min: 0`), or first token having `key:val`
+        if (tokens.drop(1).any { it.contains(':') }) {
+            return true
+        }
+        if (tokens[0].contains(':') && !tokens[0].endsWith(':')) {
+            return true
+        }
+        return false
     }
 
     private fun parseHeader(spec: String) {
@@ -191,16 +201,73 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
         val knownValueTypes = setOf(
             "string", "email", "phone", "number", "decimal", "date", "boolean"
         )
+        val knownAttributeKeys = setOf(
+            "id", "typeof", "input", "type", "label", "placeholder", "secure",
+            "required", "rule", "group", "default", "value", "total", "min",
+            "max", "step", "options", "style", "disabled", "enabled", "notes"
+        )
 
         var explicitType: String? = null
         var explicitValueType: String? = null
 
-        for (token in tokens) {
+        fun applyKeyValue(k: String, cleanVal: String) {
+            when (k) {
+                "id" -> inputId = cleanVal
+                "typeof", "input" -> explicitType = cleanVal
+                "type" -> explicitValueType = cleanVal
+                "label" -> label = cleanVal
+                "placeholder" -> placeholder = cleanVal
+                "secure" -> isSecure = cleanVal.equals("true", ignoreCase = true)
+                "required" -> {
+                    isRequired = !cleanVal.equals("false", ignoreCase = true)
+                    if (cleanVal.isNotEmpty() && !cleanVal.equals("true", ignoreCase = true) && !cleanVal.equals("false", ignoreCase = true)) {
+                        requiredMessage = cleanVal
+                    }
+                }
+                "rule" -> {
+                    ruleExpression = cleanVal
+                    pendingRuleStrings.add(cleanVal)
+                }
+                "group" -> attributes["group"] = cleanVal
+                "default", "value" -> {
+                    defaultValue = MarkdownVariable.from(cleanVal)
+                    attributes[k] = cleanVal
+                }
+                "total" -> {
+                    max = cleanVal.toDoubleOrNull()
+                    attributes["total"] = cleanVal
+                }
+                "min" -> min = cleanVal.toDoubleOrNull()
+                "max" -> max = cleanVal.toDoubleOrNull()
+                "step" -> step = cleanVal.toDoubleOrNull()
+                "notes" -> {
+                    if (cleanVal.startsWith(">>>")) notesPanelId = cleanVal.substring(3).trim() else helperNotes = cleanVal
+                }
+                "options" -> {
+                    val optsStr = cleanVal.trim('[', ']')
+                    options = optsStr.split(',').map { it.trim().trim('"', '\'') }
+                        .map { MarkdownInput.Option(it, it) }.toMutableList()
+                }
+                else -> attributes[k] = cleanVal
+            }
+        }
+
+        var i = 0
+        while (i < tokens.size) {
+            val token = tokens[i]
             val lower = token.lowercase()
-            if (token.endsWith(':') && token.length > 1 && inputId.isEmpty()) {
-                val candidateId = token.dropLast(1).trim()
-                if (candidateId.isNotEmpty() && !knownWidgets.contains(candidateId.lowercase()) && !knownValueTypes.contains(candidateId.lowercase())) {
-                    inputId = candidateId
+            if (token.endsWith(':') && token.length > 1) {
+                val candidateKey = token.dropLast(1).trim()
+                val lowerKey = candidateKey.lowercase()
+                if (i == 0 && inputId.isEmpty() && !knownWidgets.contains(lowerKey) && !knownValueTypes.contains(lowerKey) && !knownAttributeKeys.contains(lowerKey)) {
+                    inputId = candidateKey
+                    i++
+                    continue
+                }
+                if (i + 1 < tokens.size) {
+                    val nextVal = cleanQuotedString(tokens[i + 1])
+                    applyKeyValue(lowerKey, nextVal)
+                    i += 2
                     continue
                 }
             }
@@ -209,57 +276,17 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
                 val prefix = token.substring(0, colonIdx)
                 val suffix = token.substring(colonIdx + 1)
                 val cleanVal = cleanQuotedString(suffix)
-                val k = prefix.lowercase()
-                when (k) {
-                    "id" -> inputId = cleanVal
-                    "typeof", "input" -> explicitType = cleanVal
-                    "type" -> explicitValueType = cleanVal
-                    "label" -> label = cleanVal
-                    "placeholder" -> placeholder = cleanVal
-                    "secure" -> isSecure = cleanVal.equals("true", ignoreCase = true)
-                    "required" -> {
-                        isRequired = true
-                        if (cleanVal.isNotEmpty() && !cleanVal.equals("true", ignoreCase = true)) {
-                            requiredMessage = cleanVal
-                        }
-                    }
-                    "rule" -> {
-                        ruleExpression = cleanVal
-                        pendingRuleStrings.add(cleanVal)
-                    }
-                    "group" -> attributes["group"] = cleanVal
-                    "default" -> defaultValue = MarkdownVariable.from(cleanVal)
-                    "options" -> {
-                        val optsStr = cleanVal.trim('[', ']')
-                        options = optsStr.split(',').map { it.trim().trim('"', '\'') }
-                            .map { MarkdownInput.Option(it, it) }.toMutableList()
-                    }
-                    else -> attributes[k] = cleanVal
-                }
+                applyKeyValue(prefix.lowercase(), cleanVal)
             } else if (token.contains('=')) {
                 val k = token.substringBefore('=').lowercase()
                 val cleanVal = cleanQuotedString(token.substringAfter('='))
-                when (k) {
-                    "id" -> inputId = cleanVal
-                    "typeof", "input" -> explicitType = cleanVal
-                    "type" -> explicitValueType = cleanVal
-                    "placeholder" -> placeholder = cleanVal
-                    "group" -> attributes["group"] = cleanVal
-                    "default" -> defaultValue = MarkdownVariable.from(cleanVal)
-                    "min" -> min = cleanVal.toDoubleOrNull()
-                    "max" -> max = cleanVal.toDoubleOrNull()
-                    "step" -> step = cleanVal.toDoubleOrNull()
-                    "options" -> {
-                        val optsStr = cleanVal.trim('[', ']')
-                        options = optsStr.split(',').map { it.trim().trim('"', '\'') }
-                            .map { MarkdownInput.Option(it, it) }.toMutableList()
-                    }
-                    else -> attributes[k] = cleanVal
-                }
+                applyKeyValue(k, cleanVal)
             } else if ((token.startsWith("\"") && token.endsWith("\"")) || (token.startsWith("'") && token.endsWith("'"))) {
                 label = token.substring(1, token.length - 1)
             } else if (lower == "required") {
                 isRequired = true
+            } else if (lower == "disabled") {
+                attributes["disabled"] = "true"
             } else if (lower == "secure" || lower == "password") {
                 isSecure = true
                 if (explicitType == null) explicitType = "text"
@@ -270,17 +297,20 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             } else if (inputId.isEmpty()) {
                 inputId = token
             }
+            i++
         }
 
         if (inputId.isEmpty()) {
             if (!label.isNullOrEmpty()) {
                 inputId = label!!.lowercase().replace(" ", "_")
+            } else if (explicitType != null) {
+                inputId = explicitType!!
             } else {
                 inputId = "input_${abs(spec.hashCode())}"
             }
         }
 
-        val finalTypeStr = explicitType ?: explicitValueType ?: "text"
+        val finalTypeStr = explicitType ?: explicitValueType ?: if (knownWidgets.contains(inputId.lowercase())) inputId.lowercase() else "text"
         inputType = MarkdownInput.InputType.fromString(finalTypeStr)
     }
 
@@ -340,7 +370,19 @@ class MarkdownInputHandler : MarkdownLineHandler, MarkdownResettableHandler, Mar
             }
             lower.startsWith("min:") -> min = trimmed.substringAfter(':').trim().toDoubleOrNull()
             lower.startsWith("max:") -> max = trimmed.substringAfter(':').trim().toDoubleOrNull()
+            lower.startsWith("total:") -> {
+                val v = trimmed.substringAfter(':').trim().trim('"', '\'')
+                max = v.toDoubleOrNull()
+                attributes["total"] = v
+            }
             lower.startsWith("step:") -> step = trimmed.substringAfter(':').trim().toDoubleOrNull()
+            lower.startsWith("default:") || lower.startsWith("value:") -> {
+                val k = trimmed.substringBefore(':').trim().lowercase()
+                val v = trimmed.substringAfter(':').trim().trim('"', '\'')
+                defaultValue = MarkdownVariable.from(v)
+                attributes[k] = v
+            }
+            lower == "disabled" -> attributes["disabled"] = "true"
             trimmed.contains(':') -> {
                 val k = trimmed.substringBefore(':').trim()
                 val v = trimmed.substringAfter(':').trim().trim('"', '\'')

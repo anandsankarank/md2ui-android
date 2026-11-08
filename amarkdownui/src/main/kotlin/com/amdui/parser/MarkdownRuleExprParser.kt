@@ -137,34 +137,80 @@ object MarkdownRuleExprParser {
             }
         }
 
-        // InSet: field in [a, b, c] or field = [a, b, c]
-        val inSetRegex = Regex("""^([\w$.]+)\s*(?:in|=)\s*\[(.*)\]$""", RegexOption.IGNORE_CASE)
+        // NotInSet: field not in [a, b, c] or field != [a, b, c]
+        val notInSetRegex = Regex("""^([\w$.]+)\s*(?:not\s+in|!=)\s*\[(.*)\]$""", RegexOption.IGNORE_CASE)
+        val notInSetMatch = notInSetRegex.matchEntire(expr)
+        if (notInSetMatch != null) {
+            val field = notInSetMatch.groupValues[1]
+            val items = notInSetMatch.groupValues[2].split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
+            return MarkdownRuleExpr.NotInSet(field, items)
+        }
+
+        // InSet: field in [a, b, c] or field = [a, b, c] or field == [a, b, c]
+        val inSetRegex = Regex("""^([\w$.]+)\s*(?:in|==|=)\s*\[(.*)\]$""", RegexOption.IGNORE_CASE)
         val inSetMatch = inSetRegex.matchEntire(expr)
         if (inSetMatch != null) {
             val field = inSetMatch.groupValues[1]
-            val items = inSetMatch.groupValues[2].split(',').map { it.trim().trim('"', '\'') }
+            val items = inSetMatch.groupValues[2].split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
             return MarkdownRuleExpr.InSet(field, items)
         }
 
-        // Regex: field ~= pattern
-        if (expr.contains("~=")) {
-            val parts = expr.split("~=")
-            return MarkdownRuleExpr.RegexMatch(parts[0].trim(), parts[1].trim().trim('"', '\'', '/'))
+        // Modulo: field % n != r or field % n == r or field % n = r
+        val modRegex = Regex("""^([\w$.]+)\s*%\s*(-?[\d.]+)\s*(!=|==|=)\s*(-?[\d.]+)$""")
+        val modMatch = modRegex.matchEntire(expr)
+        if (modMatch != null) {
+            val field = modMatch.groupValues[1]
+            val divisor = modMatch.groupValues[2].toDoubleOrNull() ?: 1.0
+            val op = modMatch.groupValues[3]
+            val remainder = modMatch.groupValues[4].toDoubleOrNull() ?: 0.0
+            return if (op == "!=") {
+                MarkdownRuleExpr.ModuloNotEquals(field, divisor, remainder)
+            } else {
+                MarkdownRuleExpr.ModuloEquals(field, divisor, remainder)
+            }
         }
 
-        // Numeric >=, <=, >, <
-        val numRegex = Regex("""^([\w$.]+)\s*(>=|<=|>|<)\s*([\d.]+)$""")
+        // Regex not match: field ~!= pattern (must be checked BEFORE !=)
+        if (expr.contains("~!=")) {
+            val parts = expr.split("~!=", limit = 2)
+            val lhs = parts[0].trim().ifEmpty { contextField ?: "" }
+            val pattern = parts[1].trim().trim('"', '\'', '/')
+            return MarkdownRuleExpr.RegexNotMatch(lhs, pattern)
+        }
+
+        // Regex match: field ~= pattern
+        if (expr.contains("~=")) {
+            val parts = expr.split("~=", limit = 2)
+            val lhs = parts[0].trim().ifEmpty { contextField ?: "" }
+            val pattern = parts[1].trim().trim('"', '\'', '/')
+            return MarkdownRuleExpr.RegexMatch(lhs, pattern)
+        }
+
+        // Numeric >=, <=, >, < (with numeric literal or state variable identifier on RHS)
+        val numRegex = Regex("""^([\w$.]+)\s*(>=|<=|>|<)\s*(-?[\d.]+|@?[\w$.]+)$""")
         val numMatch = numRegex.matchEntire(expr)
         if (numMatch != null) {
             val field = numMatch.groupValues[1]
             val op = numMatch.groupValues[2]
-            val num = numMatch.groupValues[3].toDouble()
-            return when (op) {
-                ">=" -> MarkdownRuleExpr.NumericGTE(field, num)
-                "<=" -> MarkdownRuleExpr.NumericLTE(field, num)
-                ">" -> MarkdownRuleExpr.NumericGT(field, num)
-                "<" -> MarkdownRuleExpr.NumericLT(field, num)
-                else -> MarkdownRuleExpr.NumericGTE(field, num)
+            val rhsRaw = numMatch.groupValues[3].trim()
+            val num = rhsRaw.toDoubleOrNull()
+            if (num != null) {
+                return when (op) {
+                    ">=" -> MarkdownRuleExpr.NumericGTE(field, num)
+                    "<=" -> MarkdownRuleExpr.NumericLTE(field, num)
+                    ">" -> MarkdownRuleExpr.NumericGT(field, num)
+                    "<" -> MarkdownRuleExpr.NumericLT(field, num)
+                    else -> MarkdownRuleExpr.NumericGTE(field, num)
+                }
+            } else {
+                val rhsField = rhsRaw.removePrefix("@")
+                return when (op) {
+                    ">=" -> MarkdownRuleExpr.NumericGTE(field, 0.0, rhsField)
+                    "<=" -> MarkdownRuleExpr.NumericLTE(field, 0.0, rhsField)
+                    ">" -> MarkdownRuleExpr.NumericGT(field, 0.0, rhsField)
+                    "<" -> MarkdownRuleExpr.NumericLT(field, 0.0, rhsField)
+                    else -> MarkdownRuleExpr.NumericGTE(field, 0.0, rhsField)
+                }
             }
         }
 
@@ -193,11 +239,37 @@ object MarkdownRuleExprParser {
     private fun splitTopLevel(input: String, delimiter: String): List<String> {
         val result = mutableListOf<String>()
         var depth = 0
+        var inQuotes = false
+        var quoteChar = ' '
+        var escaped = false
         var lastIdx = 0
         var i = 0
         val isWord = delimiter.all { it.isLetter() }
         while (i < input.length) {
             val ch = input[i]
+            if (escaped) {
+                escaped = false
+                i++
+                continue
+            }
+            if (ch == '\\' && inQuotes) {
+                escaped = true
+                i++
+                continue
+            }
+            if (inQuotes) {
+                if (ch == quoteChar) {
+                    inQuotes = false
+                }
+                i++
+                continue
+            }
+            if (ch == '"' || ch == '\'') {
+                inQuotes = true
+                quoteChar = ch
+                i++
+                continue
+            }
             if (ch == '(' || ch == '[') depth++
             else if (ch == ')' || ch == ']') depth--
             else if (depth == 0) {

@@ -66,6 +66,60 @@ object MarkdownArithmeticEvaluator {
         return result.stringValue
     }
 
+    /**
+     * Evaluates an expression (arithmetic, string concatenation, ternary, or variable reference)
+     * into a typed [MarkdownVariable], or returns null if it should fall back to literal parsing.
+     */
+    fun evaluateVariable(expr: String, state: Map<String, MarkdownVariable>): MarkdownVariable? {
+        val trimmed = expr.trim()
+        if (trimmed.isEmpty()) return null
+
+        // Do not treat ISO dates (YYYY-MM-DD...) as arithmetic subtraction
+        if (Regex("""^\d{4}-\d{2}-\d{2}([T\s].*)?$""").matches(trimmed)) {
+            return null
+        }
+
+        val cleanIdent = trimmed.removePrefix("$").removePrefix("@")
+        val directVar = state[trimmed] ?: state[cleanIdent]
+            ?: state.entries.firstOrNull { it.key.equals(cleanIdent, ignoreCase = true) }?.value
+        if (directVar != null) {
+            val str = directVar.asString()
+            if (hasArithmeticOperators(str) && !Regex("""^\d{4}-\d{2}-\d{2}([T\s].*)?$""").matches(str)) {
+                return evaluateVariable(str, state - trimmed - cleanIdent) ?: directVar
+            }
+            return directVar
+        }
+
+        if (!hasArithmeticOperators(trimmed)) {
+            return null
+        }
+
+        val tokens = tokenize(trimmed)
+        if (tokens.isEmpty()) return null
+
+        // Single hyphenated identifier not in state (e.g. "in-progress") is a literal string, not arithmetic
+        if (tokens.size == 1 && tokens[0] is Token.Identifier) {
+            val name = (tokens[0] as Token.Identifier).name
+            val lower = name.lowercase()
+            val isPropertyOrPath = lower.endsWith(".count") || lower.endsWith(".length") ||
+                lower.endsWith(".completedcount") || lower.endsWith(".pendingcount") ||
+                (name.contains("[") && name.contains("]"))
+            if (!isPropertyOrPath) {
+                return null
+            }
+        }
+
+        var pos = 0
+        val result = parseExpression(tokens, getPos = { pos }, setPos = { pos = it }, state = state) ?: return null
+        if (pos != tokens.size) return null
+
+        return when (result) {
+            is EvalValue.NumberVal -> MarkdownVariable.NumberVal(result.value)
+            is EvalValue.BoolVal -> MarkdownVariable.BoolVal(result.value)
+            is EvalValue.StringVal -> MarkdownVariable.StringVal(result.value)
+        }
+    }
+
     fun hasArithmeticOperators(expr: String): Boolean {
         val lower = expr.lowercase()
         if (lower.contains("+") || lower.contains("-") || lower.contains("*") || lower.contains("/") || lower.contains("%")) {
@@ -184,7 +238,9 @@ object MarkdownArithmeticEvaluator {
                     chars[nextNonWs] == '*' || chars[nextNonWs] == '/' ||
                     chars[nextNonWs] == ')' || chars[nextNonWs] == '|' ||
                     chars[nextNonWs] == '%' || chars[nextNonWs] == ',' ||
-                    chars[nextNonWs] == '?' || chars[nextNonWs] == ':'
+                    chars[nextNonWs] == '?' || chars[nextNonWs] == ':' ||
+                    chars[nextNonWs] == '=' || chars[nextNonWs] == '!' ||
+                    chars[nextNonWs] == '<' || chars[nextNonWs] == '>'
                 )
                 if (isAtEnd || isFollowedByOperator) {
                     tokens.add(Token.Percent)
@@ -367,13 +423,17 @@ object MarkdownArithmeticEvaluator {
             val token = tokens[getPos()]
             if (token is Token.Plus) {
                 setPos(getPos() + 1)
-                val right = parseMultiplicative(tokens, getPos, setPos, state) ?: return null
-                val l = left.numericValue ?: return null
-                val r = right.numericValue ?: return null
-                left = EvalValue.NumberVal(l + r)
+                val right = parseTerm(tokens, getPos, setPos, state) ?: return null
+                val l = left.numericValue
+                val r = right.numericValue
+                left = if (l != null && r != null) {
+                    EvalValue.NumberVal(l + r)
+                } else {
+                    EvalValue.StringVal(left.stringValue + right.stringValue)
+                }
             } else if (token is Token.Minus) {
                 setPos(getPos() + 1)
-                val right = parseMultiplicative(tokens, getPos, setPos, state) ?: return null
+                val right = parseTerm(tokens, getPos, setPos, state) ?: return null
                 val l = left.numericValue ?: return null
                 val r = right.numericValue ?: return null
                 left = EvalValue.NumberVal(l - r)
@@ -384,6 +444,13 @@ object MarkdownArithmeticEvaluator {
 
         return left
     }
+
+    private fun parseTerm(
+        tokens: List<Token>,
+        getPos: () -> Int,
+        setPos: (Int) -> Unit,
+        state: Map<String, MarkdownVariable>
+    ): EvalValue? = parseMultiplicative(tokens, getPos, setPos, state)
 
     private fun parseMultiplicative(
         tokens: List<Token>,

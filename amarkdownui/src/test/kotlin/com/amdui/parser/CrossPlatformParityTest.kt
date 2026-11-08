@@ -290,7 +290,7 @@ class CrossPlatformParityTest {
         assertEquals(MarkdownGroup.Style.Skeleton, b0.style)
 
         val b1 = blocks[1] as MarkdownBlockType.GroupBlock
-        assertEquals(MarkdownGroup.Style.Skeleton, b1.style)
+        assertEquals(MarkdownGroup.Style.Card, b1.style)
         assertEquals("true", b1.attributes["skeleton"])
     }
 

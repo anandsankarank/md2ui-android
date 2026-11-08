@@ -5,7 +5,13 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -38,7 +44,21 @@ fun MarkdownTextView(
     style: TextStyle = LocalTextStyle.current
 ) {
     val theme = LocalMarkdownTheme.current
-    val interpolated = sanitizePlatformSymbols(resolveInterpolation(text, variables))
+    var tick by remember { mutableStateOf(0L) }
+    val needsLiveTicker = remember(text) {
+        text.contains("countdown", ignoreCase = true) || text.contains("relative", ignoreCase = true)
+    }
+    if (needsLiveTicker) {
+        LaunchedEffect(text) {
+            while (true) {
+                delay(1000L)
+                tick++
+            }
+        }
+    }
+    val interpolated = remember(text, variables, tick) {
+        sanitizePlatformSymbols(resolveInterpolation(text, variables))
+    }
     val annotated = parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
 
     val onFootnoteClick = LocalOnFootnoteClick.current
@@ -303,9 +323,11 @@ fun resolveInterpolation(
 ): String {
     if (!raw.contains("{{")) return raw
 
-    val regex = Regex("""\{\{([^}]+)\}\}""")
+    // Match `{{ expr }}`, `{{ expr }{styleSpec}}`, `{{ expr }{styleSpec}`, or `{{ expr }}{styleSpec}` (when not followed by `{}`)
+    val regex = Regex("""\{\{([^}]+)\}(?:\{([^}]+)\}\}?|\}(?:\{([^}]+)\}(?!.*?\{\}))?)""")
     return regex.replace(raw) { matchResult ->
         val inside = matchResult.groupValues[1].trim()
+        val inlineStyleSpec = matchResult.groupValues[2].trim().ifEmpty { matchResult.groupValues[3].trim() }
         val parts = inside.split('|')
         val (key, fallback, format) = parseInterpolationSegments(parts)
         var variable = variables[key] ?: variables.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
@@ -394,7 +416,14 @@ fun resolveInterpolation(
             finalValue = applyFormat(format, finalValue, numResult ?: variable?.asNumber(), variable)
         }
 
-        finalValue ?: matchResult.value
+        val resolvedText = finalValue ?: matchResult.value
+        if (!forTemplate && inlineStyleSpec.isNotEmpty() && parseStyleSpec(inlineStyleSpec) != null) {
+            "{$inlineStyleSpec}$resolvedText{}"
+        } else if (forTemplate && inlineStyleSpec.isNotEmpty() && matchResult.groupValues[3].isNotEmpty()) {
+            "$resolvedText{$inlineStyleSpec}"
+        } else {
+            resolvedText
+        }
     }
 }
 
@@ -739,7 +768,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
             }
         }
 
-        // 9. Custom color / style: {color}text{}
+        // 9. Custom color / style: {color}text{} or {.bold, #38bdf8}text{}
         if (text[cursor] == '{') {
             val closeBrace = text.indexOf('}', cursor + 1)
             if (closeBrace != -1) {
@@ -752,9 +781,9 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
                         continue
                     }
                 } else {
-                    val color = parseNamedColor(tagContent)
-                    if (color != null && text.indexOf("{}", closeBrace + 1) != -1) {
-                        customStyleStarts.add(Pair(length, SpanStyle(color = color)))
+                    val spanStyle = parseStyleSpec(tagContent)
+                    if (spanStyle != null && text.indexOf("{}", closeBrace + 1) != -1) {
+                        customStyleStarts.add(Pair(length, spanStyle))
                         cursor = closeBrace + 1
                         continue
                     }
@@ -900,8 +929,125 @@ private fun hasCloser(text: String, startIndex: Int, token: String): Boolean {
     return false
 }
 
+internal fun parseStyleSpec(spec: String): SpanStyle? {
+    val tokens = spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+    if (tokens.isEmpty()) return null
+
+    var color: Color? = null
+    var fontWeight: FontWeight? = null
+    var fontStyle: FontStyle? = null
+    var fontSize: TextUnit = TextUnit.Unspecified
+    var fontFamily: FontFamily? = null
+    var textDecoration: TextDecoration? = null
+    var matchedAny = false
+
+    for (rawToken in tokens) {
+        val token = rawToken.lowercase().trim()
+        val clean = token.removePrefix(".")
+        when (clean) {
+            "bold" -> {
+                fontWeight = FontWeight.Bold
+                matchedAny = true
+            }
+            "semibold" -> {
+                fontWeight = FontWeight.SemiBold
+                matchedAny = true
+            }
+            "medium" -> {
+                fontWeight = FontWeight.Medium
+                matchedAny = true
+            }
+            "light" -> {
+                fontWeight = FontWeight.Light
+                matchedAny = true
+            }
+            "italic" -> {
+                fontStyle = FontStyle.Italic
+                matchedAny = true
+            }
+            "underline" -> {
+                textDecoration = TextDecoration.Underline
+                matchedAny = true
+            }
+            "strikethrough", "strike" -> {
+                textDecoration = TextDecoration.LineThrough
+                matchedAny = true
+            }
+            "monospaced", "monospace", "code" -> {
+                fontFamily = FontFamily.Monospace
+                matchedAny = true
+            }
+            "largetitle" -> {
+                fontSize = 32.sp
+                if (fontWeight == null) fontWeight = FontWeight.Bold
+                matchedAny = true
+            }
+            "title" -> {
+                fontSize = 24.sp
+                if (fontWeight == null) fontWeight = FontWeight.Bold
+                matchedAny = true
+            }
+            "title2" -> {
+                fontSize = 20.sp
+                if (fontWeight == null) fontWeight = FontWeight.SemiBold
+                matchedAny = true
+            }
+            "title3" -> {
+                fontSize = 18.sp
+                if (fontWeight == null) fontWeight = FontWeight.SemiBold
+                matchedAny = true
+            }
+            "headline" -> {
+                fontSize = 16.sp
+                if (fontWeight == null) fontWeight = FontWeight.SemiBold
+                matchedAny = true
+            }
+            "subheadline" -> {
+                fontSize = 14.sp
+                if (fontWeight == null) fontWeight = FontWeight.Medium
+                matchedAny = true
+            }
+            "body" -> {
+                fontSize = 15.sp
+                matchedAny = true
+            }
+            "callout" -> {
+                fontSize = 14.sp
+                matchedAny = true
+            }
+            "caption", "caption2" -> {
+                fontSize = 12.sp
+                matchedAny = true
+            }
+            "footnote" -> {
+                fontSize = 11.sp
+                matchedAny = true
+            }
+            else -> {
+                val parsedColor = parseNamedColor(clean) ?: parseNamedColor(rawToken)
+                if (parsedColor != null) {
+                    color = parsedColor
+                    matchedAny = true
+                } else {
+                    return null
+                }
+            }
+        }
+    }
+
+    if (!matchedAny) return null
+    return SpanStyle(
+        color = color ?: Color.Unspecified,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        fontStyle = fontStyle,
+        fontFamily = fontFamily,
+        textDecoration = textDecoration
+    )
+}
+
 private fun parseNamedColor(name: String): Color? {
-    return when (name.lowercase().trim()) {
+    return when (name.lowercase().trim().removePrefix(".")) {
         "red" -> Color(0xFFE53935)
         "blue" -> Color(0xFF1E88E5)
         "green" -> Color(0xFF43A047)
@@ -909,16 +1055,17 @@ private fun parseNamedColor(name: String): Color? {
         "orange" -> Color(0xFFFB8C00)
         "yellow" -> Color(0xFFFDD835)
         "pink" -> Color(0xFFD81B60)
-        "teal" -> Color(0xFF00897B)
+        "teal", "cyan" -> Color(0xFF00897B)
         "indigo" -> Color(0xFF3949AB)
-        "gray", "grey" -> Color(0xFF757575)
+        "gray", "grey", "secondary", "muted" -> Color(0xFF757575)
         "black" -> Color(0xFF000000)
         "white" -> Color(0xFFFFFFFF)
         "accent", "primary" -> Color(0xFF6200EE)
         else -> {
-            if (name.startsWith("#")) {
+            val clean = name.trim().removePrefix(".")
+            if (clean.startsWith("#")) {
                 try {
-                    val hex = name.removePrefix("#")
+                    val hex = clean.removePrefix("#")
                     val colorLong = if (hex.length == 6) {
                         ("FF$hex").toLong(16)
                     } else if (hex.length == 8) {

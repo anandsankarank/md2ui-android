@@ -74,99 +74,33 @@ fun MarkdownActionView(
     val inputErrors = LocalInputErrors.current
     val documentInputs = LocalDocumentInputs.current
     val documentRules = LocalDocumentRules.current
+    val actionExecutorProvided = LocalActionExecutorProvided.current
+    val effectiveOnAction = onAction ?: LocalOnAction.current
 
     val handleClick: () -> Unit = {
-        var shouldProceed = true
-        // Handle built-in variable mutations
-        state?.let { stateHolder ->
-            val current = stateHolder.value.toMutableMap()
-
-            fun executeTrigger(trigger: MarkdownAction.Trigger): Boolean {
-                when (trigger) {
-                    is MarkdownAction.Trigger.Composite -> {
-                        for (sub in trigger.triggers) {
-                            if (!executeTrigger(sub)) return false
-                        }
-                        return true
-                    }
-                    is MarkdownAction.Trigger.Submit -> {
-                        val errors = com.amdui.parser.MarkdownFormValidator.validate(
-                            variables = trigger.arguments,
-                            values = current,
-                            allInputs = documentInputs,
-                            documentRules = documentRules
-                        )
-                        if (errors.isNotEmpty()) {
-                            inputErrors.value = errors
-                            return false
-                        }
-                        inputErrors.value = emptyMap()
-                        return true
-                    }
-                    is MarkdownAction.Trigger.InsertItem -> {
-                        com.amdui.parser.MarkdownArrayActionEngine.insertItem(trigger.arrayKey, trigger.payload, current)
-                        return true
-                    }
-                    is MarkdownAction.Trigger.RemoveItem -> {
-                        com.amdui.parser.MarkdownArrayActionEngine.removeItem(trigger.arrayKey, trigger.match, current)
-                        return true
-                    }
-                    is MarkdownAction.Trigger.Set -> {
-                        val rawVal = trigger.value.trim()
-                        if (trigger.key.contains('[') && trigger.key.contains(']')) {
-                            com.amdui.parser.MarkdownArrayActionEngine.updatePath(trigger.key, rawVal, false, current)
-                        } else {
-                            val plusMatch = Regex("""^([\w$@.]+)\s*\+\s*([\d.]+)$""").matchEntire(rawVal)
-                            val minusMatch = Regex("""^([\w$@.]+)\s*-\s*([\d.]+)$""").matchEntire(rawVal)
-                            if (plusMatch != null) {
-                                val varName = plusMatch.groupValues[1]
-                                val addend = plusMatch.groupValues[2].toDouble()
-                                val currentNum = current[varName]?.asNumber() ?: 0.0
-                                current[trigger.key] = MarkdownVariable.NumberVal(currentNum + addend)
-                            } else if (minusMatch != null) {
-                                val varName = minusMatch.groupValues[1]
-                                val subtrahend = minusMatch.groupValues[2].toDouble()
-                                val currentNum = current[varName]?.asNumber() ?: 0.0
-                                current[trigger.key] = MarkdownVariable.NumberVal(currentNum - subtrahend)
-                            } else if (rawVal.startsWith("[") && rawVal.endsWith("]")) {
-                                current[trigger.key] = com.amdui.parser.MarkdownArrayActionEngine.evaluatePayload(rawVal, current)
-                            } else if (rawVal.contains(',')) {
-                                val items = rawVal.split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
-                                current[trigger.key] = MarkdownVariable.ArrayVal(items.map { MarkdownVariable.StringVal(it) })
-                            } else {
-                                current[trigger.key] = MarkdownVariable.from(rawVal)
-                            }
-                        }
-                        return true
-                    }
-                    is MarkdownAction.Trigger.Toggle -> {
-                        if (trigger.key.contains('[') && trigger.key.contains(']')) {
-                            com.amdui.parser.MarkdownArrayActionEngine.updatePath(trigger.key, null, true, current)
-                        } else {
-                            val existing = current[trigger.key]
-                            val nextVal = if (existing is MarkdownVariable.BoolVal) !existing.value else true
-                            current[trigger.key] = MarkdownVariable.BoolVal(nextVal)
-                        }
-                        return true
-                    }
-                    is MarkdownAction.Trigger.Clear -> {
-                        current.remove(trigger.key)
-                        return true
-                    }
-                    else -> return true
+        if (actionExecutorProvided && effectiveOnAction != null) {
+            effectiveOnAction.invoke(action)
+        } else {
+            var shouldProceed = true
+            state?.let { stateHolder ->
+                val current = stateHolder.value.toMutableMap()
+                val success = executeActionTrigger(
+                    trigger = action.trigger,
+                    state = current,
+                    documentInputs = documentInputs,
+                    documentRules = documentRules,
+                    inputErrors = inputErrors
+                )
+                if (success) {
+                    stateHolder.value = current
+                } else {
+                    shouldProceed = false
                 }
             }
 
-            val success = action.trigger?.let { executeTrigger(it) } ?: true
-            if (success) {
-                stateHolder.value = current
-            } else {
-                shouldProceed = false
+            if (shouldProceed) {
+                effectiveOnAction?.invoke(action)
             }
-        }
-
-        if (shouldProceed) {
-            onAction?.invoke(action)
         }
     }
 
@@ -358,5 +292,94 @@ fun MarkdownActionView(
         MarkdownAction.Style.Chevron, MarkdownAction.Style.Processing -> {
             // Handled above
         }
+    }
+}
+
+/**
+ * Shared trigger execution engine for [MarkdownActionView] buttons, inline `[Label](action:...)` links,
+ * and chart selection triggers.
+ *
+ * Returns `true` if execution succeeded (or no trigger was present), or `false` if form validation failed.
+ */
+fun executeActionTrigger(
+    trigger: MarkdownAction.Trigger?,
+    state: MutableMap<String, MarkdownVariable>,
+    documentInputs: List<com.amdui.entity.MarkdownInput> = emptyList(),
+    documentRules: List<com.amdui.entity.MarkdownRule> = emptyList(),
+    inputErrors: MutableState<Map<String, String>>? = null
+): Boolean {
+    if (trigger == null) return true
+
+    return when (trigger) {
+        is MarkdownAction.Trigger.Composite -> {
+            for (sub in trigger.triggers) {
+                if (!executeActionTrigger(sub, state, documentInputs, documentRules, inputErrors)) {
+                    return false
+                }
+            }
+            true
+        }
+        is MarkdownAction.Trigger.Submit -> {
+            val errors = com.amdui.parser.MarkdownFormValidator.validate(
+                variables = trigger.arguments,
+                values = state,
+                allInputs = documentInputs,
+                documentRules = documentRules
+            )
+            if (errors.isNotEmpty()) {
+                inputErrors?.value = errors
+                false
+            } else {
+                inputErrors?.value = emptyMap()
+                true
+            }
+        }
+        is MarkdownAction.Trigger.InsertItem -> {
+            com.amdui.parser.MarkdownArrayActionEngine.insertItem(trigger.arrayKey, trigger.payload, state)
+            true
+        }
+        is MarkdownAction.Trigger.RemoveItem -> {
+            com.amdui.parser.MarkdownArrayActionEngine.removeItem(trigger.arrayKey, trigger.match, state)
+            true
+        }
+        is MarkdownAction.Trigger.Set -> {
+            val rawVal = trigger.value.trim()
+            if (trigger.key.contains('[') && trigger.key.contains(']')) {
+                com.amdui.parser.MarkdownArrayActionEngine.updatePath(trigger.key, rawVal, false, state)
+            } else if ((rawVal.startsWith("[") && rawVal.endsWith("]")) || (rawVal.startsWith("{") && rawVal.endsWith("}"))) {
+                state[trigger.key] = com.amdui.parser.MarkdownArrayActionEngine.evaluatePayload(rawVal, state)
+            } else {
+                val evaluatedVar = com.amdui.parser.MarkdownArithmeticEvaluator.evaluateVariable(rawVal, state)
+                if (evaluatedVar != null) {
+                    state[trigger.key] = evaluatedVar
+                } else {
+                    val evalNum = com.amdui.parser.MarkdownArithmeticEvaluator.evaluate(rawVal, state)
+                    if (evalNum != null) {
+                        state[trigger.key] = MarkdownVariable.NumberVal(evalNum)
+                    } else if (rawVal.contains(',') && !rawVal.startsWith("\"") && !rawVal.startsWith("'")) {
+                        val items = rawVal.split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
+                        state[trigger.key] = MarkdownVariable.ArrayVal(items.map { MarkdownVariable.StringVal(it) })
+                    } else {
+                        state[trigger.key] = MarkdownVariable.from(rawVal)
+                    }
+                }
+            }
+            true
+        }
+        is MarkdownAction.Trigger.Toggle -> {
+            if (trigger.key.contains('[') && trigger.key.contains(']')) {
+                com.amdui.parser.MarkdownArrayActionEngine.updatePath(trigger.key, null, true, state)
+            } else {
+                val existing = state[trigger.key]
+                val nextVal = if (existing is MarkdownVariable.BoolVal) !existing.value else true
+                state[trigger.key] = MarkdownVariable.BoolVal(nextVal)
+            }
+            true
+        }
+        is MarkdownAction.Trigger.Clear -> {
+            state.remove(trigger.key)
+            true
+        }
+        else -> true
     }
 }

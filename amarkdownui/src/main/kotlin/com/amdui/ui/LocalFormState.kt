@@ -46,3 +46,11 @@ val LocalOnFootnoteClick = compositionLocalOf<((String) -> Unit)?> {
 val LocalOnAction = compositionLocalOf<((com.amdui.entity.MarkdownAction) -> Unit)?> {
     null
 }
+
+/**
+ * CompositionLocal indicating whether the parent [com.amdui.MarkdownView] executes action state mutations
+ * inside its `onAction` handler so child [MarkdownActionView] buttons do not double-apply mutations.
+ */
+val LocalActionExecutorProvided = compositionLocalOf {
+    false
+}

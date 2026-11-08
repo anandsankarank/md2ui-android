@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -143,9 +145,11 @@ fun DefaultMarkdownBlockView(
                 else -> Triple(13.sp, FontWeight.Medium, MaterialTheme.typography.labelLarge)
             }
 
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 MarkdownTextView(
                     text = block.text,
@@ -153,12 +157,14 @@ fun DefaultMarkdownBlockView(
                     fontSize = fontSize,
                     fontWeight = fontWeight,
                     style = textStyle,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
 
                 if (block.metric != null) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    MarkdownMetricView(delta = block.metric)
+                    MarkdownMetricView(
+                        delta = block.metric,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
                 }
             }
         }
@@ -265,14 +271,32 @@ fun DefaultMarkdownBlockView(
                     .clip(RoundedCornerShape(8.dp))
                     .background(theme.colors.codeBackground)
                     .border(1.dp, theme.colors.border, RoundedCornerShape(8.dp))
-                    .padding(12.dp)
             ) {
-                Text(
-                    text = block.code,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 13.sp,
-                    color = theme.colors.codeText
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = block.code,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                        color = theme.colors.codeText
+                    )
+                }
+                if (!block.language.isNullOrBlank()) {
+                    Text(
+                        text = block.language.uppercase(),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = theme.colors.onSurfaceSecondary.copy(alpha = 0.7f),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 6.dp, end = 8.dp)
+                    )
+                }
             }
         }
 
@@ -427,7 +451,12 @@ private fun renderGroupBlock(
         } catch (_: Exception) {
             false
         }
-        if (!isTrue) return
+        if (!isTrue) {
+            if (group.attributes["skeleton"] == "true" || group.style is MarkdownGroup.Style.Skeleton) {
+                MarkdownSkeletonView(group = group, modifier = modifier)
+            }
+            return
+        }
     }
 
     // Evaluate group-level unless condition
@@ -439,7 +468,12 @@ private fun renderGroupBlock(
         } catch (_: Exception) {
             false
         }
-        if (isTrue) return
+        if (isTrue) {
+            if (group.attributes["skeleton"] == "true" || group.style is MarkdownGroup.Style.Skeleton) {
+                MarkdownSkeletonView(group = group, modifier = modifier)
+            }
+            return
+        }
     }
 
     // Intercept chart container groups
@@ -498,7 +532,7 @@ private fun renderGroupBlock(
         }
     }
 
-    if (group.style is MarkdownGroup.Style.Skeleton || group.attributes["skeleton"] == "true") {
+    if (group.style is MarkdownGroup.Style.Skeleton && ifExpr == null && unlessExpr == null) {
         MarkdownSkeletonView(group = group, modifier = modifier)
         return
     }

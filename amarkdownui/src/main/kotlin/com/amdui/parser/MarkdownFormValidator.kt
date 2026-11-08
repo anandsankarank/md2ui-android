@@ -37,6 +37,9 @@ object MarkdownFormValidator {
         return result
     }
 
+    private val EMAIL_REGEX = Regex("""^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$""")
+    private val PHONE_REGEX = Regex("""^\+?[\d\s\-().]{7,20}$""")
+
     fun validate(
         variables: List<String>,
         values: Map<String, MarkdownVariable>,
@@ -68,6 +71,24 @@ object MarkdownFormValidator {
                         if (docRule.expression?.evaluate(values) == true) {
                             errors[errKey] = docRule.errorMessage
                             break
+                        }
+                    }
+                }
+            }
+
+            if (!errors.containsKey(errKey)) {
+                val rawVal = (values[errKey] ?: values[input.id])?.asString()?.trim() ?: ""
+                if (rawVal.isNotEmpty()) {
+                    val effectiveType = input.type
+                    val attrType = input.attributes["type"]?.lowercase()
+                    if (effectiveType == MarkdownInput.InputType.Email || attrType == "email") {
+                        if (!EMAIL_REGEX.matches(rawVal)) {
+                            errors[errKey] = "Invalid email address"
+                        }
+                    } else if (effectiveType == MarkdownInput.InputType.Phone || attrType == "phone" || attrType == "tel") {
+                        val digitCount = rawVal.count { it.isDigit() }
+                        if (!PHONE_REGEX.matches(rawVal) || digitCount < 7) {
+                            errors[errKey] = "Invalid phone number"
                         }
                     }
                 }

@@ -15,11 +15,19 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
     private var inMultiLine = false
     private var variableKey = ""
     private val buffer = StringBuilder()
+    private var parenDepth = 0
+    private var inQuotes = false
+    private var quoteChar = ' '
+    private var escaped = false
 
     override fun reset() {
         inMultiLine = false
         variableKey = ""
         buffer.clear()
+        parenDepth = 0
+        inQuotes = false
+        quoteChar = ' '
+        escaped = false
     }
 
     override fun finalize(context: MarkdownParserContext) {
@@ -34,6 +42,40 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
         return inMultiLine || (trimmed.startsWith("@") && trimmed.contains('('))
     }
 
+    private fun scanParens(text: String): Int {
+        for (i in text.indices) {
+            val ch = text[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\' && inQuotes) {
+                escaped = true
+                continue
+            }
+            if (inQuotes) {
+                if (ch == quoteChar) {
+                    inQuotes = false
+                }
+                continue
+            }
+            if (ch == '"' || ch == '\'') {
+                inQuotes = true
+                quoteChar = ch
+                continue
+            }
+            if (ch == '(') {
+                parenDepth++
+            } else if (ch == ')') {
+                parenDepth--
+                if (parenDepth == 0) {
+                    return i
+                }
+            }
+        }
+        return -1
+    }
+
     override fun handle(line: String, context: MarkdownParserContext) {
         val trimmed = line.trim()
 
@@ -42,10 +84,17 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
             variableKey = trimmed.substring(1, parenStart).trim()
             val afterParen = trimmed.substring(parenStart + 1)
 
-            if (afterParen.endsWith(")")) {
+            parenDepth = 1
+            inQuotes = false
+            quoteChar = ' '
+            escaped = false
+
+            val closeIdx = scanParens(afterParen)
+            if (closeIdx != -1) {
                 // Single line: @key(value)
-                val jsonPayload = afterParen.substring(0, afterParen.length - 1).trim()
+                val jsonPayload = afterParen.substring(0, closeIdx).trim()
                 commitPayload(variableKey, jsonPayload, context)
+                reset()
                 return
             } else {
                 inMultiLine = true
@@ -56,12 +105,13 @@ class DataVariableHandler : MarkdownLineHandler, com.amdui.parser.MarkdownResett
         }
 
         if (inMultiLine) {
-            if (trimmed.endsWith(")")) {
+            val closeIdx = scanParens(line)
+            if (closeIdx != -1) {
                 inMultiLine = false
-                val remaining = trimmed.substring(0, trimmed.length - 1)
+                val remaining = line.substring(0, closeIdx)
                 buffer.append(remaining)
                 commitPayload(variableKey, buffer.toString(), context)
-                buffer.clear()
+                reset()
             } else {
                 buffer.append(line).append("\n")
             }

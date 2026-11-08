@@ -89,7 +89,7 @@ object MarkdownGroup {
                     lower == "negativecard" || lower == "card-negative" -> NegativeCard
                     lower == "neutralcard" || lower == "card-neutral" -> NeutralCard
                     lower == "hero" -> Hero
-                    lower == "skeleton" || lower == "card+skeleton" || lower == "skeleton+card" -> Skeleton
+                    lower == "skeleton" -> Skeleton
                     lower == "spacer" -> {
                         val size = attributes["size"]?.toIntOrNull()
                             ?: attributes["height"]?.toIntOrNull()

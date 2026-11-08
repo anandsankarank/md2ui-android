@@ -8,12 +8,15 @@ import com.amdui.parser.MarkdownResettableHandler
 /**
  * Handles single-line HTML comments (<!-- ... -->), multi-line block comments,
  * and single-line developer comments (//).
- * Priority: 0 (checked before all other handlers).
+ * Priority: 2 (checked after panels and fenced code blocks so code blocks shield comments).
  */
-class CommentHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler {
-    override val priority: Int = 0
+class CommentHandler(
+    var codeBlockHandler: CodeBlockHandler? = null
+) : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFinalizableHandler {
+    override val priority: Int = 2
 
-    private var inBlockComment = false
+    var inBlockComment: Boolean = false
+        private set
 
     override fun reset() {
         inBlockComment = false
@@ -24,6 +27,7 @@ class CommentHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownF
     }
 
     override fun claims(line: String, context: MarkdownParserContext): Boolean {
+        if (codeBlockHandler?.inCodeBlock == true) return false
         val trimmed = line.trim()
         if (inBlockComment) return true
         if (trimmed.startsWith("<!--")) return true

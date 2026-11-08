@@ -22,10 +22,13 @@ sealed class MarkdownRuleExpr {
     data class RegexMatch(val field: String, val pattern: String) : MarkdownRuleExpr()
     data class RegexNotMatch(val field: String, val pattern: String) : MarkdownRuleExpr()
 
-    data class NumericLT(val field: String, val value: Double) : MarkdownRuleExpr()
-    data class NumericGT(val field: String, val value: Double) : MarkdownRuleExpr()
-    data class NumericLTE(val field: String, val value: Double) : MarkdownRuleExpr()
-    data class NumericGTE(val field: String, val value: Double) : MarkdownRuleExpr()
+    data class NumericLT(val field: String, val value: Double, val rhsField: String? = null) : MarkdownRuleExpr()
+    data class NumericGT(val field: String, val value: Double, val rhsField: String? = null) : MarkdownRuleExpr()
+    data class NumericLTE(val field: String, val value: Double, val rhsField: String? = null) : MarkdownRuleExpr()
+    data class NumericGTE(val field: String, val value: Double, val rhsField: String? = null) : MarkdownRuleExpr()
+
+    data class ModuloEquals(val field: String, val divisor: Double, val remainder: Double) : MarkdownRuleExpr()
+    data class ModuloNotEquals(val field: String, val divisor: Double, val remainder: Double) : MarkdownRuleExpr()
 
     data class CountEQ(val field: String, val count: Int) : MarkdownRuleExpr()
     data class CountNEQ(val field: String, val count: Int) : MarkdownRuleExpr()
@@ -49,10 +52,12 @@ sealed class MarkdownRuleExpr {
         is NotInSet -> setOf(field)
         is RegexMatch -> setOf(field)
         is RegexNotMatch -> setOf(field)
-        is NumericLT -> setOf(field)
-        is NumericGT -> setOf(field)
-        is NumericLTE -> setOf(field)
-        is NumericGTE -> setOf(field)
+        is NumericLT -> if (rhsField != null) setOf(field, rhsField.removePrefix("@")) else setOf(field)
+        is NumericGT -> if (rhsField != null) setOf(field, rhsField.removePrefix("@")) else setOf(field)
+        is NumericLTE -> if (rhsField != null) setOf(field, rhsField.removePrefix("@")) else setOf(field)
+        is NumericGTE -> if (rhsField != null) setOf(field, rhsField.removePrefix("@")) else setOf(field)
+        is ModuloEquals -> setOf(field)
+        is ModuloNotEquals -> setOf(field)
         is CountEQ -> setOf(field)
         is CountNEQ -> setOf(field)
         is CountLT -> setOf(field)
@@ -199,10 +204,40 @@ sealed class MarkdownRuleExpr {
             val v = resolveField(field, state)?.asString() ?: ""
             if (v.isEmpty()) false else !Regex(pattern).containsMatchIn(v)
         }
-        is NumericLT -> (resolveField(field, state)?.asNumber() ?: 0.0) < value
-        is NumericGT -> (resolveField(field, state)?.asNumber() ?: 0.0) > value
-        is NumericLTE -> (resolveField(field, state)?.asNumber() ?: 0.0) <= value
-        is NumericGTE -> (resolveField(field, state)?.asNumber() ?: 0.0) >= value
+        is NumericLT -> {
+            val lhsNum = resolveNumeric(field, state) ?: if (rhsField == null) 0.0 else return false
+            val rhsNum = if (rhsField != null) (resolveNumeric(rhsField, state) ?: return false) else value
+            lhsNum < rhsNum
+        }
+        is NumericGT -> {
+            val lhsNum = resolveNumeric(field, state) ?: if (rhsField == null) 0.0 else return false
+            val rhsNum = if (rhsField != null) (resolveNumeric(rhsField, state) ?: return false) else value
+            lhsNum > rhsNum
+        }
+        is NumericLTE -> {
+            val lhsNum = resolveNumeric(field, state) ?: if (rhsField == null) 0.0 else return false
+            val rhsNum = if (rhsField != null) (resolveNumeric(rhsField, state) ?: return false) else value
+            lhsNum <= rhsNum
+        }
+        is NumericGTE -> {
+            val lhsNum = resolveNumeric(field, state) ?: if (rhsField == null) 0.0 else return false
+            val rhsNum = if (rhsField != null) (resolveNumeric(rhsField, state) ?: return false) else value
+            lhsNum >= rhsNum
+        }
+        is ModuloEquals -> {
+            if (divisor == 0.0) false
+            else {
+                val lhsNum = resolveNumeric(field, state) ?: return false
+                kotlin.math.abs((lhsNum % divisor) - remainder) < 1e-9
+            }
+        }
+        is ModuloNotEquals -> {
+            if (divisor == 0.0) false
+            else {
+                val lhsNum = resolveNumeric(field, state) ?: return false
+                kotlin.math.abs((lhsNum % divisor) - remainder) >= 1e-9
+            }
+        }
 
         is CountEQ -> getCount(resolveField(field, state)) == count
         is CountNEQ -> getCount(resolveField(field, state)) != count
@@ -232,6 +267,20 @@ sealed class MarkdownRuleExpr {
         is MarkdownVariable.StringVal -> variable.value.length
         is MarkdownVariable.ObjectVal -> variable.properties.size
         else -> 1
+    }
+
+    private fun resolveNumeric(field: String, state: Map<String, MarkdownVariable>): Double? {
+        val lit = field.trim().toDoubleOrNull()
+        if (lit != null) return lit
+        val v = resolveField(field, state) ?: return null
+        v.asNumber()?.let { return it }
+        val s = v.asString().trim()
+        if (s.isEmpty()) return null
+        s.toDoubleOrNull()?.let { return it }
+        if (Regex("""^\d{4}-\d{2}-\d{2}$""").matches(s)) {
+            return s.replace("-", "").toDoubleOrNull()
+        }
+        return null
     }
 
     private fun resolveField(field: String, state: Map<String, MarkdownVariable>): MarkdownVariable? {

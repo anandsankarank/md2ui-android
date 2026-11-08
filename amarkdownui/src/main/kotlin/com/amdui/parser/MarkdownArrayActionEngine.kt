@@ -237,7 +237,8 @@ object MarkdownArrayActionEngine {
                 value.equals("false", ignoreCase = true) -> MarkdownVariable.BoolVal(false)
                 value.toDoubleOrNull() != null -> MarkdownVariable.NumberVal(value.toDouble())
                 state.containsKey(value.removePrefix("$")) -> state[value.removePrefix("$")]!!
-                else -> MarkdownVariable.StringVal(value.trim('"', '\''))
+                else -> MarkdownArithmeticEvaluator.evaluateVariable(value, state)
+                    ?: MarkdownVariable.StringVal(value.trim('"', '\''))
             }
             if (rawSubpath.isEmpty()) {
                 items[idx] = newVal

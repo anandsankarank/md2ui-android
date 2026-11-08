@@ -132,60 +132,54 @@ fun MarkdownView(
     var activeActionSheetPanel by remember { mutableStateOf<MarkdownSAXParser.PanelData?>(null) }
     var activeFootnote by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val internalOnAction: (MarkdownAction) -> Unit = { action ->
-        val openPanel = MarkdownAction.Trigger.findOpenPanel(action.trigger)
-        if (openPanel != null) {
-            val panel = allPanels[openPanel.panelId]
-            if (panel != null) {
-                when (panel.displayMode.lowercase()) {
-                    "alert" -> activeAlertDialog = panel
-                    "page" -> activePagePanel = panel
-                    "actionsheet", "action-sheet" -> activeActionSheetPanel = panel
-                    else -> activeSheetPanel = panel
-                }
-            }
-        }
-        if (MarkdownAction.Trigger.isDismiss(action.trigger)) {
-            activeSheetPanel = null
-            activeAlertDialog = null
-            activePagePanel = null
-            activeActionSheetPanel = null
-            activeFootnote = null
-        }
-        if (activeAlertDialog != null) {
-            activeAlertDialog = null
-        }
-        onAction?.invoke(action)
+    val inputErrors = remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val documentInputs = remember(parsedData.blocks) {
+        com.amdui.parser.MarkdownFormValidator.collectInputs(parsedData.blocks)
     }
 
-    // Merge declared document variables into state upon initialization
-    LaunchedEffect(parsedData) {
-        val merged = effectiveState.value.toMutableMap()
-        val inputIds = mutableSetOf<String>()
-        fun collectInputs(blocks: List<MarkdownBlockType>) {
-            for (b in blocks) {
-                when (b) {
-                    is MarkdownBlockType.InputBlock -> inputIds.add(b.input.id)
-                    is MarkdownBlockType.GroupBlock -> collectInputs(b.children)
-                    is MarkdownBlockType.ConditionalBlock -> {
-                        collectInputs(b.trueChildren)
-                        collectInputs(b.elseChildren)
+    val internalOnAction: (MarkdownAction) -> Unit = { action ->
+        val current = effectiveState.value.toMutableMap()
+        val shouldProceed = com.amdui.ui.executeActionTrigger(
+            trigger = action.trigger,
+            state = current,
+            documentInputs = documentInputs,
+            documentRules = parsedData.rules,
+            inputErrors = inputErrors
+        )
+        if (shouldProceed) {
+            if (current != effectiveState.value) {
+                effectiveState.value = current
+            }
+            val openPanel = MarkdownAction.Trigger.findOpenPanel(action.trigger)
+            if (openPanel != null) {
+                val panel = allPanels[openPanel.panelId]
+                if (panel != null) {
+                    when (panel.displayMode.lowercase()) {
+                        "alert" -> activeAlertDialog = panel
+                        "page" -> activePagePanel = panel
+                        "actionsheet", "action-sheet" -> activeActionSheetPanel = panel
+                        else -> activeSheetPanel = panel
                     }
-                    is MarkdownBlockType.AccordionBlock -> collectInputs(b.children)
-                    is MarkdownBlockType.BlockquoteBlock -> collectInputs(b.children)
-                    is MarkdownBlockType.ListBlock -> b.items.forEach { collectInputs(it.content) }
-                    is MarkdownBlockType.LoopBlock -> collectInputs(b.templateChildren)
-                    else -> {}
                 }
             }
-        }
-        collectInputs(parsedData.blocks)
-
-        for ((k, v) in parsedData.initialVariables) {
-            if (!merged.containsKey(k) || !inputIds.contains(k)) {
-                merged[k] = v
+            if (MarkdownAction.Trigger.isDismiss(action.trigger)) {
+                activeSheetPanel = null
+                activeAlertDialog = null
+                activePagePanel = null
+                activeActionSheetPanel = null
+                activeFootnote = null
             }
+            if (activeAlertDialog != null && openPanel == null) {
+                activeAlertDialog = null
+            }
+            onAction?.invoke(action)
         }
+    }
+
+    // Merge declared document variables and input default values into state upon initialization
+    LaunchedEffect(parsedData) {
+        val merged = effectiveState.value.toMutableMap()
+        seedDocumentVariablesAndInputDefaults(parsedData.blocks, parsedData.initialVariables, merged)
         effectiveState.value = merged
     }
 
@@ -513,11 +507,6 @@ fun MarkdownView(
         }
     }
 
-    val inputErrors = remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val documentInputs = remember(parsedData.blocks) {
-        com.amdui.parser.MarkdownFormValidator.collectInputs(parsedData.blocks)
-    }
-
     val systemDark = isSystemInDarkTheme()
     val isDarkBackground = theme?.let { it.colors.onSurface.luminance() > 0.5f } ?: systemDark
 
@@ -532,7 +521,8 @@ fun MarkdownView(
         com.amdui.ui.LocalOnFootnoteClick provides { fnId ->
             activeFootnote = Pair(fnId, parsedData.footnoteDefinitions[fnId] ?: "")
         },
-        com.amdui.ui.LocalOnAction provides internalOnAction
+        com.amdui.ui.LocalOnAction provides internalOnAction,
+        com.amdui.ui.LocalActionExecutorProvided provides true
     ) {
 
         if (theme != null) {
@@ -541,6 +531,65 @@ fun MarkdownView(
             }
         } else {
             content()
+        }
+    }
+}
+
+/**
+ * Recursively collects input default values and merges initial document variables into [targetState].
+ */
+fun seedDocumentVariablesAndInputDefaults(
+    blocks: List<MarkdownBlockType>,
+    initialVariables: Map<String, MarkdownVariable>,
+    targetState: MutableMap<String, MarkdownVariable>
+) {
+    val inputIds = mutableSetOf<String>()
+    val inputDefaults = mutableMapOf<String, MarkdownVariable>()
+
+    fun collectInputs(list: List<MarkdownBlockType>) {
+        for (b in list) {
+            when (b) {
+                is MarkdownBlockType.InputBlock -> {
+                    inputIds.add(b.input.id)
+                    inputIds.add(b.input.inputId)
+                    b.input.defaultValue?.let { defVal ->
+                        if (!inputDefaults.containsKey(b.input.id)) {
+                            inputDefaults[b.input.id] = defVal
+                        }
+                        if (!inputDefaults.containsKey(b.input.inputId)) {
+                            inputDefaults[b.input.inputId] = defVal
+                        }
+                    }
+                }
+                is MarkdownBlockType.GroupBlock -> collectInputs(b.children)
+                is MarkdownBlockType.ConditionalBlock -> {
+                    collectInputs(b.trueChildren)
+                    collectInputs(b.elseChildren)
+                }
+                is MarkdownBlockType.SwitchBlock -> {
+                    b.branches.forEach { collectInputs(it.children) }
+                    collectInputs(b.defaultChildren)
+                }
+                is MarkdownBlockType.AccordionBlock -> collectInputs(b.children)
+                is MarkdownBlockType.BlockquoteBlock -> collectInputs(b.children)
+                is MarkdownBlockType.ListBlock -> b.items.forEach { collectInputs(it.content) }
+                is MarkdownBlockType.ListItemBlock -> collectInputs(b.content)
+                is MarkdownBlockType.LoopBlock -> collectInputs(b.templateChildren)
+                else -> {}
+            }
+        }
+    }
+    collectInputs(blocks)
+
+    for ((k, v) in initialVariables) {
+        if (!targetState.containsKey(k) || !inputIds.contains(k)) {
+            targetState[k] = v
+        }
+    }
+
+    for ((k, defVal) in inputDefaults) {
+        if (!targetState.containsKey(k)) {
+            targetState[k] = defVal
         }
     }
 }

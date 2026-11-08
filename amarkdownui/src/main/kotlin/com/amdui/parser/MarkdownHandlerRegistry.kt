@@ -30,7 +30,10 @@ class MarkdownHandlerRegistry {
     companion object {
         fun createDefault(): MarkdownHandlerRegistry {
             return MarkdownHandlerRegistry().apply {
-                register(com.amdui.parser.handlers.CommentHandler())
+                val commentHandler = com.amdui.parser.handlers.CommentHandler()
+                val codeBlockHandler = com.amdui.parser.handlers.CodeBlockHandler(commentHandler)
+                commentHandler.codeBlockHandler = codeBlockHandler
+                register(commentHandler)
                 register(com.amdui.parser.handlers.MarkdownPanelHandler())
                 register(com.amdui.parser.handlers.LoopHandler())
                 register(com.amdui.parser.handlers.DataVariableHandler())
@@ -41,7 +44,7 @@ class MarkdownHandlerRegistry {
                 register(com.amdui.parser.handlers.AccordionHandler())
                 register(com.amdui.parser.handlers.ConditionalHandler())
                 register(com.amdui.parser.handlers.ActionHandler())
-                register(com.amdui.parser.handlers.CodeBlockHandler())
+                register(codeBlockHandler)
                 register(com.amdui.parser.handlers.EmptyLineHandler())
                 register(com.amdui.parser.handlers.BlockquoteHandler())
                 register(com.amdui.parser.handlers.ListHandler())

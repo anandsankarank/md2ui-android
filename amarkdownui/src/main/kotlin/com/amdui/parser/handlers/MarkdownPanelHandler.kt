@@ -9,7 +9,7 @@ import com.amdui.parser.MarkdownResettableHandler
  * Intercepts modal and full-screen panel definitions (`>>> sheetId`). Priority: 1.
  */
 class MarkdownPanelHandler : MarkdownLineHandler, MarkdownFinalizableHandler, MarkdownResettableHandler {
-    override val priority: Int = 1
+    override val priority: Int = 0
 
     private var inPanel = false
     private var inHeader = true

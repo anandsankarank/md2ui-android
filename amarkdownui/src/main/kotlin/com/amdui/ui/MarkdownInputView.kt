@@ -80,7 +80,10 @@ fun MarkdownInputView(
     val isError = !errorMessage.isNullOrEmpty()
 
     val currentValue = state?.value?.get(input.id)
-        ?: if (input.id.contains('[') && input.id.contains(']')) com.amdui.parser.MarkdownArrayActionEngine.resolvePath(input.id, state?.value ?: emptyMap()) else null
+        ?: state?.value?.get(input.inputId)
+        ?: (if (input.id.contains('[') && input.id.contains(']')) com.amdui.parser.MarkdownArrayActionEngine.resolvePath(input.id, state?.value ?: emptyMap()) else null)
+        ?: input.defaultValue
+    val isInputDisabled = input.isDisabled
     val isChipItem = (input.type == MarkdownInput.InputType.Selections || input.type == MarkdownInput.InputType.SingleSelection) && input.options.isEmpty()
     val isFull = input.attributes["full"] == "true"
 
@@ -142,6 +145,7 @@ fun MarkdownInputView(
         when (input.type) {
             MarkdownInput.InputType.Text,
             MarkdownInput.InputType.Email,
+            MarkdownInput.InputType.Phone,
             MarkdownInput.InputType.Password,
             MarkdownInput.InputType.Number -> {
                 val textValue = when (currentValue) {
@@ -152,6 +156,7 @@ fun MarkdownInputView(
 
                 val keyboardType = when (input.type) {
                     MarkdownInput.InputType.Email -> KeyboardType.Email
+                    MarkdownInput.InputType.Phone -> KeyboardType.Phone
                     MarkdownInput.InputType.Password -> KeyboardType.Password
                     MarkdownInput.InputType.Number -> KeyboardType.Number
                     else -> KeyboardType.Text
@@ -165,6 +170,7 @@ fun MarkdownInputView(
 
                 OutlinedTextField(
                     value = textValue,
+                    enabled = !isInputDisabled,
                     onValueChange = { newText ->
                         if (inputErrors.value.isNotEmpty()) {
                             inputErrors.value = inputErrors.value - errorKey - input.id
@@ -228,6 +234,7 @@ fun MarkdownInputView(
                 val textValue = (currentValue as? MarkdownVariable.StringVal)?.value ?: ""
                 OutlinedTextField(
                     value = textValue,
+                    enabled = !isInputDisabled,
                     onValueChange = { newText ->
                         if (inputErrors.value.isNotEmpty()) {
                             inputErrors.value = inputErrors.value - errorKey - input.id
@@ -280,32 +287,55 @@ fun MarkdownInputView(
 
             MarkdownInput.InputType.Toggle -> {
                 val isChecked = (currentValue as? MarkdownVariable.BoolVal)?.value ?: false
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    MarkdownTextView(
-                        text = input.label ?: "",
-                        variables = state?.value ?: emptyMap(),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (isDarkBg) Color.White else theme.colors.onSurface,
-                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
-                    )
-                    Switch(
-                        checked = isChecked,
-                        onCheckedChange = { nextChecked ->
-                            state?.let { holder ->
-                                val map = holder.value.toMutableMap()
-                                map[input.id] = MarkdownVariable.BoolVal(nextChecked)
-                                if (input.id.contains('[') && input.id.contains(']')) {
-                                    com.amdui.parser.MarkdownArrayActionEngine.updatePath(input.id, nextChecked.toString(), false, map)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        MarkdownTextView(
+                            text = (input.label ?: "") + if (input.isRequired && !input.label.isNullOrEmpty()) " *" else "",
+                            variables = state?.value ?: emptyMap(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isDarkBg) Color.White else theme.colors.onSurface,
+                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                        )
+                        Switch(
+                            checked = isChecked,
+                            enabled = !isInputDisabled,
+                            onCheckedChange = { nextChecked ->
+                                if (inputErrors.value.isNotEmpty()) {
+                                    inputErrors.value = inputErrors.value - errorKey - input.id
                                 }
-                                holder.value = map
+                                state?.let { holder ->
+                                    val map = holder.value.toMutableMap()
+                                    map[input.id] = MarkdownVariable.BoolVal(nextChecked)
+                                    if (input.id.contains('[') && input.id.contains(']')) {
+                                        com.amdui.parser.MarkdownArrayActionEngine.updatePath(input.id, nextChecked.toString(), false, map)
+                                    }
+                                    holder.value = map
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
+                    if (isError) {
+                        Text(
+                            text = errorMessage!!,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                        )
+                    }
+                    if (!input.helperNotes.isNullOrEmpty()) {
+                        MarkdownTextView(
+                            text = input.helperNotes,
+                            variables = state?.value ?: emptyMap(),
+                            color = if (isDarkBg) Color.White.copy(alpha = 0.75f) else theme.colors.onSurfaceSecondary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
                 }
             }
 
@@ -318,6 +348,7 @@ fun MarkdownInputView(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Slider(
                         value = clamped,
+                        enabled = !isInputDisabled,
                         onValueChange = { newVal ->
                             state?.let { holder ->
                                 val map = holder.value.toMutableMap()
@@ -888,9 +919,11 @@ fun MarkdownInputView(
         val usesSupportingText = input.type in setOf(
             MarkdownInput.InputType.Text,
             MarkdownInput.InputType.Email,
+            MarkdownInput.InputType.Phone,
             MarkdownInput.InputType.Password,
             MarkdownInput.InputType.Number,
             MarkdownInput.InputType.TextArea,
+            MarkdownInput.InputType.Toggle,
             MarkdownInput.InputType.DatePicker,
             MarkdownInput.InputType.SearchablePicker
         )

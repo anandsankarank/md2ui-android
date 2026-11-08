@@ -153,13 +153,13 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 if (lower == "if:") {
                     i++
                     if (i < parts.size) {
-                        attributes["if"] = unquote(parts[i].trim())
+                        attributes["if"] = unquote(parts[i].trim().trim('(', ')', ','))
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("if:")) {
-                    attributes["if"] = unquote(cleanPart.substring(3).trim())
+                    attributes["if"] = unquote(cleanPart.substring(3).trim().trim('(', ')', ','))
                     i++
                     continue
                 }
@@ -167,13 +167,13 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 if (lower == "unless:") {
                     i++
                     if (i < parts.size) {
-                        attributes["unless"] = unquote(parts[i].trim())
+                        attributes["unless"] = unquote(parts[i].trim().trim('(', ')', ','))
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("unless:")) {
-                    attributes["unless"] = unquote(cleanPart.substring(7).trim())
+                    attributes["unless"] = unquote(cleanPart.substring(7).trim().trim('(', ')', ','))
                     i++
                     continue
                 }
@@ -303,7 +303,10 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 if (compound != null) {
                     val s = if (compound.second.lowercase() == "skeleton") {
                         attributes["skeleton"] = "true"
-                        MarkdownGroup.Style.Skeleton
+                        MarkdownGroup.Style.fromString(compound.first, attributes)
+                    } else if (compound.first.lowercase() == "skeleton") {
+                        attributes["skeleton"] = "true"
+                        MarkdownGroup.Style.fromString(compound.second, attributes)
                     } else {
                         MarkdownGroup.Style.fromString(compound.first, attributes)
                     }
@@ -311,7 +314,7 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                         style = s
                     }
                     MarkdownGroup.Layout.fromString(compound.second)?.let { layout = it }
-                    attributes["style"] = compound.first
+                    attributes["style"] = if (compound.first.lowercase() == "skeleton") compound.second else compound.first
                     attributes["layout"] = compound.second
                     i++
                     continue
@@ -438,12 +441,15 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         if (compound != null) {
             style = if (compound.second.lowercase() == "skeleton") {
                 attributes["skeleton"] = "true"
-                MarkdownGroup.Style.Skeleton
+                MarkdownGroup.Style.fromString(compound.first, attributes)
+            } else if (compound.first.lowercase() == "skeleton") {
+                attributes["skeleton"] = "true"
+                MarkdownGroup.Style.fromString(compound.second, attributes)
             } else {
                 MarkdownGroup.Style.fromString(compound.first, attributes)
             }
             MarkdownGroup.Layout.fromString(compound.second)?.let { layout = it }
-            attributes["style"] = compound.first
+            attributes["style"] = if (compound.first.lowercase() == "skeleton") compound.second else compound.first
             attributes["layout"] = compound.second
             tokenIdx++
         } else if (firstToken.startsWith("{") && firstToken.endsWith("}") && firstToken.length >= 2) {
@@ -699,7 +705,7 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         val parts = token.split(sep, limit = 2).map { it.trim() }
         if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) {
             val validLayouts = setOf("row", "column", "grid", "auto", "flow", "carousel", "skeleton")
-            if (parts[1].lowercase() in validLayouts) {
+            if (parts[1].lowercase() in validLayouts || parts[0].lowercase() == "skeleton") {
                 return Pair(parts[0], parts[1])
             }
         }
