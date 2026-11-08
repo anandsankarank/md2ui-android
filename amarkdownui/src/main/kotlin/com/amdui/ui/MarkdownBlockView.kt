@@ -722,9 +722,7 @@ private fun renderGroupBlock(
                     }
 
                     MarkdownGroup.Layout.Grid -> {
-                        val cols = group.attributes["columns"]?.toIntOrNull()
                         MarkdownGridLayout(
-                            columns = cols,
                             spacing = theme.dimensions.contentSpacing,
                             minCellWidth = theme.dimensions.gridMinCellWidth
                         ) {

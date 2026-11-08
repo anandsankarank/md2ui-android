@@ -66,7 +66,7 @@ val LocalMarkdownPanels = compositionLocalOf<Map<String, MarkdownSAXParser.Panel
  *     MarkdownView(
  *         markdown = """
  *             # Summer Collection {+24.5%}
- *             ::: grid (columns: 2)
+ *             ::: grid
  *             ::: card
  *             ### Album One
  *             Price: $24.99

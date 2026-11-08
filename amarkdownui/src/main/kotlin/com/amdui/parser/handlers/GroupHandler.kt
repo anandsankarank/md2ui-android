@@ -135,10 +135,6 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
             var style: MarkdownGroup.Style = MarkdownGroup.Style.Plain
             val attributes = mutableMapOf<String, String>()
 
-            val colsMatch = Regex("""columns[:=]\s*(\d+)""", RegexOption.IGNORE_CASE).find(spec)
-            if (colsMatch != null) {
-                attributes["columns"] = colsMatch.groupValues[1]
-            }
             val minCellMatch = Regex("""(?:min-cell-width|min-width)[:=]\s*(\d+)""", RegexOption.IGNORE_CASE).find(spec)
             if (minCellMatch != null) {
                 attributes["min-cell-width"] = minCellMatch.groupValues[1]
@@ -512,7 +508,7 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         val firstToken = tokens[0].trimEnd(':')
         val firstLower = firstToken.lowercase()
 
-        // Pure layouts without a style archetype (e.g. ::: grid (columns: 2), ::: row) are container blocks, not single-line groups
+        // Pure layouts without a style archetype (e.g. ::: grid, ::: row) are container blocks, not single-line groups
         if (firstLower in setOf("grid", "row", "column", "flow", "carousel", "auto")) {
             return null
         }
@@ -663,16 +659,6 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 } else if (tokenIdx + 1 < tokens.size) {
                     tokenIdx++
                     attributes["min-cell-width"] = tokens[tokenIdx].trim().trim('"', '\'')
-                }
-                tokenIdx++
-            } else if (lower.startsWith("columns:") || lower.startsWith("columns=")) {
-                val sep = if (clean.contains('=')) '=' else ':'
-                val after = clean.substringAfter(sep).trim().trim('"', '\'')
-                if (after.isNotEmpty()) {
-                    attributes["columns"] = after
-                } else if (tokenIdx + 1 < tokens.size) {
-                    tokenIdx++
-                    attributes["columns"] = tokens[tokenIdx].trim().trim('"', '\'')
                 }
                 tokenIdx++
             } else if (lower == "selection:" || lower == "bind:") {
@@ -920,9 +906,9 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         val lower = t.lowercase()
         val attrPrefixes = listOf(
             "if:", "if=", "(if:", "unless:", "unless=", "(unless:",
-            "id:", "id=", "columns:", "columns=", "min-cell-width:", "min-width:",
+            "id:", "id=", "min-cell-width:", "min-width:",
             "selection:", "bind:", "onselect:", "on-select:", "trigger:",
-            "interactive:", "style:", "color:", "palette:", "grid("
+            "interactive:", "style:", "color:", "palette:"
         )
         if (attrPrefixes.any { lower.startsWith(it) }) return true
         if (lower in setOf("interactive", "monochrome", "mono", "same-color", "same", "shades")) return true
