@@ -97,8 +97,14 @@ In addition to standard Markdown (# headings, **bold**, lists, | tables |), use 
    (Supported typeOf: text, email, password, number, phone, picker, segmented, toggle, slider, date)
    Add validation: /// email: empty -> "Email is required" or /// confirm: != @password -> "Must match"
 5. CONDITIONALS (|||) & LOOPS (~~~):
-   ||| @cabin == "business" ... ||| else ... |||
-   ~~~ items as item ... {{ item.name }} ... ~~~
+   - Prefer conditional containers: ::: card if: @cabin == "business" ... :::
+   - Or conditional blocks (always close EVERY ||| block with its own |||; use else: inside):
+     ||| @cabin == "business"
+     Lie-flat suite
+     else:
+     Standard seat
+     |||
+   - Loops: ~~~ items as item ... {{ item.name }} ... ~~~
 6. ACTIONS:
    - Local state mutation: [+ Passenger](action:set:passengers={{passengers+1}}){secondary}
    - Submit / Agent turn trigger: [Confirm Booking](action:submit){primary}

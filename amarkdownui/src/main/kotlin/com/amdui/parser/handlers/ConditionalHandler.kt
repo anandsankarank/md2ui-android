@@ -117,6 +117,38 @@ class ConditionalHandler : MarkdownLineHandler, MarkdownFinalizableHandler, Mark
 
         if (trimmed.startsWith("|||") && trimmed.length > 3) {
             val expr = trimmed.substring(3).trim()
+            val lowerExpr = expr.lowercase()
+
+            if ((lowerExpr == "else" || lowerExpr == "else:") && condStack.isNotEmpty()) {
+                val top = condStack.peek()
+                if (top != null && !top.isSwitch && top.phase is ConditionalPhase.TrueView) {
+                    context.closeImplicitBlocks()
+                    context.startElement(MarkdownTag.ConditionalElse)
+                    top.phase = ConditionalPhase.FalseView
+                    return
+                }
+            }
+
+            if (lowerExpr.startsWith("else if ") || lowerExpr.startsWith("elif ")) {
+                val prefixLen = if (lowerExpr.startsWith("else if ")) 8 else 5
+                val stripped = expr.substring(prefixLen).trim()
+                val top = condStack.peek()
+                if (top != null && !top.isSwitch) {
+                    closeCurrentItem(condStack.pop(), context)
+                }
+                if (stripped.isNotEmpty()) {
+                    handleOpen(stripped, context)
+                }
+                return
+            }
+
+            val top = condStack.peek()
+            if (top != null && !top.isSwitch && top.phase is ConditionalPhase.TrueView &&
+                isSameVariableEqualityChain(top.condition, expr)
+            ) {
+                closeCurrentItem(condStack.pop(), context)
+            }
+
             handleOpen(expr, context)
             return
         }
@@ -124,7 +156,7 @@ class ConditionalHandler : MarkdownLineHandler, MarkdownFinalizableHandler, Mark
         if (condStack.isNotEmpty()) {
             val item = condStack.peek() ?: return
             if (!item.isSwitch) {
-                if (item.phase is ConditionalPhase.TrueView && trimmed.startsWith("else:")) {
+                if (item.phase is ConditionalPhase.TrueView && (trimmed.startsWith("else:") || trimmed == "else")) {
                     context.closeImplicitBlocks()
                     context.startElement(MarkdownTag.ConditionalElse)
                     item.phase = ConditionalPhase.FalseView
@@ -133,6 +165,22 @@ class ConditionalHandler : MarkdownLineHandler, MarkdownFinalizableHandler, Mark
                 handleSwitchInFence(trimmed, item, context)
             }
         }
+    }
+
+    private fun isSameVariableEqualityChain(prevExpr: String, nextExpr: String): Boolean {
+        if (prevExpr.contains("{{") || nextExpr.contains("{{")) return false
+        val v1 = extractEqualityVariable(prevExpr) ?: return false
+        val v2 = extractEqualityVariable(nextExpr) ?: return false
+        return v1 == v2
+    }
+
+    private fun extractEqualityVariable(expr: String): String? {
+        val eqIdx = expr.indexOf("==")
+        if (eqIdx < 0) return null
+        var lhs = expr.substring(0, eqIdx).trim()
+        if (lhs.startsWith("@")) lhs = lhs.drop(1).trim()
+        if (lhs.isEmpty() || !lhs.all { it.isLetterOrDigit() || it == '_' || it == '.' }) return null
+        return lhs
     }
 
     private fun handleOpen(expr: String, context: MarkdownParserContext) {
