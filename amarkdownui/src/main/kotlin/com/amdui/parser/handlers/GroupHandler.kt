@@ -661,6 +661,13 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                     attributes["min-cell-width"] = tokens[tokenIdx].trim().trim('"', '\'')
                 }
                 tokenIdx++
+            } else if (lower.startsWith("cols:") || lower.startsWith("cols=") || lower.startsWith("columns:") || lower.startsWith("columns=") || lower.startsWith("gap:") || lower.startsWith("gap=")) {
+                val sep = if (clean.contains('=')) '=' else ':'
+                val after = clean.substringAfter(sep).trim().trim('"', '\'')
+                if (after.isEmpty() && tokenIdx + 1 < tokens.size && !isNextAttributeToken(tokens[tokenIdx + 1])) {
+                    tokenIdx++
+                }
+                tokenIdx++
             } else if (lower == "selection:" || lower == "bind:") {
                 tokenIdx++
                 if (tokenIdx < tokens.size) {
@@ -907,6 +914,7 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         val attrPrefixes = listOf(
             "if:", "if=", "(if:", "unless:", "unless=", "(unless:",
             "id:", "id=", "min-cell-width:", "min-width:",
+            "cols:", "cols=", "columns:", "columns=", "gap:", "gap=",
             "selection:", "bind:", "onselect:", "on-select:", "trigger:",
             "interactive:", "style:", "color:", "palette:"
         )
