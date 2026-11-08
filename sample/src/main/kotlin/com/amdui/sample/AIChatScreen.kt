@@ -65,7 +65,7 @@ enum class AndroidLlmProvider(
     val keyPlaceholder: String
 ) {
     Simulated("⚡ Simulated (No Key)", "amdui-sim-v1", false, "No API Key Required"),
-    Gemini("✨ Google Gemini", "gemini-2.5-flash", true, "Gemini API Key (AIzaSy...)"),
+    Gemini("✨ Google Gemini", "gemini-3.8-flash", true, "Gemini API Key (AIzaSy...)"),
     Claude("🎭 Anthropic Claude", "claude-sonnet-4-20250514", true, "Claude API Key (sk-ant-...)"),
     OpenAI("🧠 ChatGPT (OpenAI)", "gpt-4o-mini", true, "ChatGPT API Key (sk-...)"),
     Ollama("🦙 Local Ollama", "llama3.2", false, "No API Key Required")
@@ -562,7 +562,7 @@ private fun requestCloudLlm(
         AndroidLlmProvider.Simulated -> simulatedMduiResponse(userPrompt, null, null)
         AndroidLlmProvider.Gemini -> {
             val isVertexKey = cleanKey.startsWith("AQ.")
-            val candidateModels = if (cleanModel == "gemini-2.5-flash") listOf(cleanModel) else listOf(cleanModel, "gemini-2.5-flash")
+            val candidateModels = if (cleanModel == "gemini-3.8-flash") listOf(cleanModel) else listOf(cleanModel, "gemini-3.8-flash")
             var lastErr: Exception? = null
             for (m in candidateModels) {
                 val endpoints = if (isVertexKey) {
