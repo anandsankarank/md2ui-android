@@ -160,34 +160,102 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 val lower = cleanPart.lowercase()
 
                 if (lower == "if:") {
+                    val hadLeadingParen = part.startsWith("(")
                     i++
                     if (i < parts.size && !attributes.containsKey("if")) {
-                        attributes["if"] = unquote(parts[i].trim().trim('(', ')', ','))
+                        var rawExpr = parts[i].trim()
+                        i++
+                        if (hadLeadingParen) {
+                            while (!rawExpr.endsWith(")") && i < parts.size) {
+                                rawExpr += " " + parts[i].trim()
+                                i++
+                            }
+                            if (rawExpr.endsWith(")")) {
+                                rawExpr = rawExpr.dropLast(1).trim()
+                            }
+                        } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                            while (i < parts.size && !isNextAttributeToken(parts[i])) {
+                                rawExpr += " " + parts[i].trim()
+                                i++
+                            }
+                        }
+                        attributes["if"] = unquote(rawExpr.trimEnd(','))
+                        continue
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("if:")) {
-                    if (!attributes.containsKey("if")) {
-                        attributes["if"] = unquote(cleanPart.substring(3).trim().trim('(', ')', ','))
-                    }
+                    val hadLeadingParen = part.startsWith("(")
+                    var rawExpr = part.trimStart('(').substring(3).trim()
                     i++
+                    if (hadLeadingParen) {
+                        while (!rawExpr.endsWith(")") && i < parts.size) {
+                            rawExpr += " " + parts[i].trim()
+                            i++
+                        }
+                        if (rawExpr.endsWith(")")) {
+                            rawExpr = rawExpr.dropLast(1).trim()
+                        }
+                    } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                        while (i < parts.size && !isNextAttributeToken(parts[i])) {
+                            rawExpr += " " + parts[i].trim()
+                            i++
+                        }
+                    }
+                    if (!attributes.containsKey("if")) {
+                        attributes["if"] = unquote(rawExpr.trimEnd(','))
+                    }
                     continue
                 }
 
                 if (lower == "unless:") {
+                    val hadLeadingParen = part.startsWith("(")
                     i++
                     if (i < parts.size && !attributes.containsKey("unless")) {
-                        attributes["unless"] = unquote(parts[i].trim().trim('(', ')', ','))
+                        var rawExpr = parts[i].trim()
+                        i++
+                        if (hadLeadingParen) {
+                            while (!rawExpr.endsWith(")") && i < parts.size) {
+                                rawExpr += " " + parts[i].trim()
+                                i++
+                            }
+                            if (rawExpr.endsWith(")")) {
+                                rawExpr = rawExpr.dropLast(1).trim()
+                            }
+                        } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                            while (i < parts.size && !isNextAttributeToken(parts[i])) {
+                                rawExpr += " " + parts[i].trim()
+                                i++
+                            }
+                        }
+                        attributes["unless"] = unquote(rawExpr.trimEnd(','))
+                        continue
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("unless:")) {
-                    if (!attributes.containsKey("unless")) {
-                        attributes["unless"] = unquote(cleanPart.substring(7).trim().trim('(', ')', ','))
-                    }
+                    val hadLeadingParen = part.startsWith("(")
+                    var rawExpr = part.trimStart('(').substring(7).trim()
                     i++
+                    if (hadLeadingParen) {
+                        while (!rawExpr.endsWith(")") && i < parts.size) {
+                            rawExpr += " " + parts[i].trim()
+                            i++
+                        }
+                        if (rawExpr.endsWith(")")) {
+                            rawExpr = rawExpr.dropLast(1).trim()
+                        }
+                    } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                        while (i < parts.size && !isNextAttributeToken(parts[i])) {
+                            rawExpr += " " + parts[i].trim()
+                            i++
+                        }
+                    }
+                    if (!attributes.containsKey("unless")) {
+                        attributes["unless"] = unquote(rawExpr.trimEnd(','))
+                    }
                     continue
                 }
 
@@ -503,25 +571,87 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
             val lower = clean.lowercase()
 
             if (lower == "if:") {
+                val hadLeadingParen = token.startsWith("(")
                 tokenIdx++
                 if (tokenIdx < tokens.size) {
-                    attributes["if"] = unquote(tokens[tokenIdx].trim())
+                    var rawExpr = tokens[tokenIdx].trim()
                     tokenIdx++
+                    if (hadLeadingParen) {
+                        while (!rawExpr.endsWith(")") && tokenIdx < tokens.size) {
+                            rawExpr += " " + tokens[tokenIdx].trim()
+                            tokenIdx++
+                        }
+                        if (rawExpr.endsWith(")")) {
+                            rawExpr = rawExpr.dropLast(1).trim()
+                        }
+                    } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                        while (tokenIdx < tokens.size && !isNextAttributeToken(tokens[tokenIdx])) {
+                            rawExpr += " " + tokens[tokenIdx].trim()
+                            tokenIdx++
+                        }
+                    }
+                    attributes["if"] = unquote(rawExpr.trimEnd(','))
                 }
             } else if (lower.startsWith("if:")) {
-                val expr = unquote(clean.substring(3).trim())
-                attributes["if"] = expr
+                val hadLeadingParen = token.startsWith("(")
+                var rawExpr = token.trimStart('(').substring(3).trim()
                 tokenIdx++
+                if (hadLeadingParen) {
+                    while (!rawExpr.endsWith(")") && tokenIdx < tokens.size) {
+                        rawExpr += " " + tokens[tokenIdx].trim()
+                        tokenIdx++
+                    }
+                    if (rawExpr.endsWith(")")) {
+                        rawExpr = rawExpr.dropLast(1).trim()
+                    }
+                } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                    while (tokenIdx < tokens.size && !isNextAttributeToken(tokens[tokenIdx])) {
+                        rawExpr += " " + tokens[tokenIdx].trim()
+                        tokenIdx++
+                    }
+                }
+                attributes["if"] = unquote(rawExpr.trimEnd(','))
             } else if (lower == "unless:") {
+                val hadLeadingParen = token.startsWith("(")
                 tokenIdx++
                 if (tokenIdx < tokens.size) {
-                    attributes["unless"] = unquote(tokens[tokenIdx].trim())
+                    var rawExpr = tokens[tokenIdx].trim()
                     tokenIdx++
+                    if (hadLeadingParen) {
+                        while (!rawExpr.endsWith(")") && tokenIdx < tokens.size) {
+                            rawExpr += " " + tokens[tokenIdx].trim()
+                            tokenIdx++
+                        }
+                        if (rawExpr.endsWith(")")) {
+                            rawExpr = rawExpr.dropLast(1).trim()
+                        }
+                    } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                        while (tokenIdx < tokens.size && !isNextAttributeToken(tokens[tokenIdx])) {
+                            rawExpr += " " + tokens[tokenIdx].trim()
+                            tokenIdx++
+                        }
+                    }
+                    attributes["unless"] = unquote(rawExpr.trimEnd(','))
                 }
             } else if (lower.startsWith("unless:")) {
-                val expr = unquote(clean.substring(7).trim())
-                attributes["unless"] = expr
+                val hadLeadingParen = token.startsWith("(")
+                var rawExpr = token.trimStart('(').substring(7).trim()
                 tokenIdx++
+                if (hadLeadingParen) {
+                    while (!rawExpr.endsWith(")") && tokenIdx < tokens.size) {
+                        rawExpr += " " + tokens[tokenIdx].trim()
+                        tokenIdx++
+                    }
+                    if (rawExpr.endsWith(")")) {
+                        rawExpr = rawExpr.dropLast(1).trim()
+                    }
+                } else if (!rawExpr.startsWith("\"") && !rawExpr.startsWith("'")) {
+                    while (tokenIdx < tokens.size && !isNextAttributeToken(tokens[tokenIdx])) {
+                        rawExpr += " " + tokens[tokenIdx].trim()
+                        tokenIdx++
+                    }
+                }
+                attributes["unless"] = unquote(rawExpr.trimEnd(','))
             } else if (lower.startsWith("id:")) {
                 id = clean.substring(3).trim().trim('"', '\'')
                 tokenIdx++
@@ -783,12 +913,32 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
         return false
     }
 
+    private fun isNextAttributeToken(token: String): Boolean {
+        val t = token.trim()
+        if (t.startsWith("{")) return true
+        if (t.endsWith(":")) return true
+        val lower = t.lowercase()
+        val attrPrefixes = listOf(
+            "if:", "if=", "(if:", "unless:", "unless=", "(unless:",
+            "id:", "id=", "columns:", "columns=", "min-cell-width:", "min-width:",
+            "selection:", "bind:", "onselect:", "on-select:", "trigger:",
+            "interactive:", "style:", "color:", "palette:", "grid("
+        )
+        if (attrPrefixes.any { lower.startsWith(it) }) return true
+        if (lower in setOf("interactive", "monochrome", "mono", "same-color", "same", "shades")) return true
+        return false
+    }
+
     private fun unquote(s: String): String {
         val trimmed = s.trim()
         if (trimmed.length >= 2) {
             if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
                 (trimmed.startsWith('\'') && trimmed.endsWith('\''))) {
-                return trimmed.substring(1, trimmed.length - 1)
+                val quote = trimmed.first()
+                val inner = trimmed.substring(1, trimmed.length - 1)
+                if (!inner.contains(quote)) {
+                    return inner
+                }
             }
         }
         return trimmed
