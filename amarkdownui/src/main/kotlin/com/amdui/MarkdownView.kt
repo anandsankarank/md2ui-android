@@ -91,7 +91,9 @@ fun MarkdownView(
     state: MutableState<Map<String, MarkdownVariable>>? = null,
     theme: MarkdownTheme? = null,
     blockStyles: Map<String, MarkdownBlockContent> = emptyMap(),
-    onAction: ((MarkdownAction) -> Unit)? = null
+    onAction: ((MarkdownAction) -> Unit)? = null,
+    onSubmit: ((formId: String, values: Map<String, MarkdownVariable>) -> Unit)? = null,
+    onTelemetry: ((component: String, event: String, id: String) -> Unit)? = null
 ) {
     val internalState = remember { mutableStateOf<Map<String, MarkdownVariable>>(emptyMap()) }
     val effectiveState = state ?: internalState
@@ -137,21 +139,25 @@ fun MarkdownView(
         com.amdui.parser.MarkdownFormValidator.collectInputs(parsedData.blocks)
     }
 
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+
     val internalOnAction: (MarkdownAction) -> Unit = { action ->
+        onTelemetry?.invoke("action", "tap", action.id)
         val current = effectiveState.value.toMutableMap()
         val shouldProceed = com.amdui.ui.executeActionTrigger(
             trigger = action.trigger,
             state = current,
             documentInputs = documentInputs,
             documentRules = parsedData.rules,
-            inputErrors = inputErrors
+            inputErrors = inputErrors,
+            blocks = parsedData.blocks
         )
         if (shouldProceed) {
             if (current != effectiveState.value) {
                 effectiveState.value = current
             }
-            val openPanel = MarkdownAction.Trigger.findOpenPanel(action.trigger)
-            if (openPanel != null) {
+            val openPanels = MarkdownAction.Trigger.findAllOpenPanels(action.trigger)
+            for (openPanel in openPanels) {
                 val panel = allPanels[openPanel.panelId]
                 if (panel != null) {
                     when (panel.displayMode.lowercase()) {
@@ -160,7 +166,13 @@ fun MarkdownView(
                         "actionsheet", "action-sheet" -> activeActionSheetPanel = panel
                         else -> activeSheetPanel = panel
                     }
+                    onTelemetry?.invoke("panel", "open", openPanel.panelId)
                 }
+            }
+            for (openUrl in MarkdownAction.Trigger.findAllOpenUrls(action.trigger)) {
+                try {
+                    uriHandler.openUri(openUrl.url)
+                } catch (_: Exception) {}
             }
             if (MarkdownAction.Trigger.isDismiss(action.trigger)) {
                 activeSheetPanel = null
@@ -169,10 +181,33 @@ fun MarkdownView(
                 activeActionSheetPanel = null
                 activeFootnote = null
             }
-            if (activeAlertDialog != null && openPanel == null) {
+            if (activeAlertDialog != null && openPanels.isEmpty()) {
                 activeAlertDialog = null
             }
-            onAction?.invoke(action)
+            val snapshot = current.toMap()
+            val submits = MarkdownAction.Trigger.findAllSubmits(action.trigger)
+            for (submit in submits) {
+                onSubmit?.invoke(submit.formId, snapshot)
+            }
+            val primaryAction = if (submits.isNotEmpty()) {
+                action.copy(submittedValues = snapshot)
+            } else {
+                action
+            }
+            onAction?.invoke(primaryAction)
+
+            // If this is a Composite trigger containing chained Action payloads, dispatch each chained Action payload
+            if (action.trigger is MarkdownAction.Trigger.Composite) {
+                val subActions = MarkdownAction.Trigger.findAllActions(action.trigger)
+                for (subAct in subActions) {
+                    onAction?.invoke(
+                        action.copy(
+                            trigger = subAct,
+                            submittedValues = if (submits.isNotEmpty()) snapshot else null
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -582,7 +617,7 @@ fun seedDocumentVariablesAndInputDefaults(
     collectInputs(blocks)
 
     for ((k, v) in initialVariables) {
-        if (!targetState.containsKey(k) || !inputIds.contains(k)) {
+        if (!targetState.containsKey(k)) {
             targetState[k] = v
         }
     }

@@ -122,7 +122,8 @@ sealed class MarkdownVariable {
             "yyyy-MM-dd'T'HH:mm:ssXXX",
             "yyyy-MM-dd'T'HH:mm:ss'Z'",
             "yyyy-MM-dd'T'HH:mm:ss",
-            "yyyy-MM-dd"
+            "yyyy-MM-dd",
+            "yyyy/MM/dd"
         )
 
         fun parseDate(text: String): Date? {
@@ -131,7 +132,11 @@ sealed class MarkdownVariable {
             for (format in isoFormats) {
                 try {
                     val sdf = SimpleDateFormat(format, Locale.US).apply {
-                        timeZone = TimeZone.getTimeZone("UTC")
+                        timeZone = if (format.contains("Z") || format.contains("X")) {
+                            TimeZone.getTimeZone("UTC")
+                        } else {
+                            TimeZone.getDefault()
+                        }
                         isLenient = false
                     }
                     val date = sdf.parse(trimmed)
@@ -147,8 +152,8 @@ sealed class MarkdownVariable {
             } else {
                 text
             }
-            // Only attempt date parse if format looks like an ISO date
-            if (clean.length >= 10 && clean.contains('-') && (clean.length == 10 || clean.contains('T'))) {
+            // Only attempt date parse if format looks like an ISO/slash date
+            if (clean.length >= 10 && (clean.contains('-') || clean.contains('/')) && (clean.length == 10 || clean.contains('T'))) {
                 val parsed = parseDate(clean)
                 if (parsed != null) return DateVal(parsed.time)
             }

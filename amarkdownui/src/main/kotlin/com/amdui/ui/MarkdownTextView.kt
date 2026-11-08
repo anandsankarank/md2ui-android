@@ -149,7 +149,19 @@ fun parseInterpolationSegments(segments: List<String>): Triple<String, String?, 
     return Triple(key, fallback, format)
 }
 
-fun applyFormat(format: String, value: String, numVal: Double?, variable: MarkdownVariable?): String {
+private val countdownAnchors = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+fun resetCountdownAnchors() {
+    countdownAnchors.clear()
+}
+
+fun applyFormat(
+    format: String,
+    value: String,
+    numVal: Double?,
+    variable: MarkdownVariable?,
+    referenceTimestampMs: Long? = null
+): String {
     val fmt = format.trim().lowercase()
     return when {
         fmt.startsWith("currency") -> {
@@ -179,7 +191,7 @@ fun applyFormat(format: String, value: String, numVal: Double?, variable: Markdo
         fmt == "percent" -> {
             val n = numVal ?: (if (variable is MarkdownVariable.NumberVal) variable.value else value.toDoubleOrNull())
             if (n != null) {
-                val pct = n * 100
+                val pct = if (kotlin.math.abs(n) > 1.0) n else n * 100.0
                 if (pct % 1.0 == 0.0) "${pct.toLong()}%" else String.format(java.util.Locale.US, "%.1f%%", pct)
             } else {
                 value
@@ -199,7 +211,7 @@ fun applyFormat(format: String, value: String, numVal: Double?, variable: Markdo
             val pattern = when {
                 fmt == "date-short" -> "M/d/yy"
                 fmt == "date-long" -> "MMMM d, yyyy"
-                fmt == "date-time" -> "yyyy-MM-dd HH:mm"
+                fmt == "date-time" -> "MMM d, yyyy, h:mm a"
                 format.contains(':') -> format.substringAfter(':').trim()
                 else -> "yyyy-MM-dd"
             }
@@ -212,7 +224,7 @@ fun applyFormat(format: String, value: String, numVal: Double?, variable: Markdo
             }
             if (ts != null) {
                 val sdf = java.text.SimpleDateFormat(pattern, java.util.Locale.US).apply {
-                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    timeZone = java.util.TimeZone.getDefault()
                 }
                 sdf.format(java.util.Date(ts))
             } else {
@@ -220,28 +232,36 @@ fun applyFormat(format: String, value: String, numVal: Double?, variable: Markdo
             }
         }
         fmt == "relativetime" || fmt == "relative" -> {
+            val now = referenceTimestampMs ?: System.currentTimeMillis()
             val ts: Long? = when (variable) {
                 is MarkdownVariable.DateVal -> variable.timestampMs
                 is MarkdownVariable.NumberVal -> {
                     val n = variable.value
                     if (n > 1_000_000_000_000.0) n.toLong()
                     else if (n > 1_000_000_000.0) (n * 1000).toLong()
-                    else System.currentTimeMillis() + (n * 1000).toLong()
+                    else now + (n * 1000).toLong()
                 }
                 else -> {
                     MarkdownVariable.parseDate(value)?.time ?: value.toDoubleOrNull()?.let { n ->
                         if (n > 1_000_000_000_000.0) n.toLong()
                         else if (n > 1_000_000_000.0) (n * 1000).toLong()
-                        else System.currentTimeMillis() + (n * 1000).toLong()
+                        else now + (n * 1000).toLong()
                     }
                 }
             }
             if (ts != null) {
-                val now = System.currentTimeMillis()
                 val diffMs = now - ts
                 val diffSec = diffMs / 1000
+                val absSec = kotlin.math.abs(diffSec)
                 when {
-                    diffSec < 60 -> "${kotlin.math.max(1, diffSec)}s ago"
+                    absSec < 5 -> "just now"
+                    diffSec < 0 -> when {
+                        absSec < 60 -> "in ${absSec}s"
+                        absSec < 3600 -> "in ${absSec / 60}m"
+                        absSec < 86400 -> "in ${absSec / 3600}h"
+                        else -> "in ${absSec / 86400}d"
+                    }
+                    diffSec < 60 -> "${diffSec}s ago"
                     diffSec < 3600 -> "${diffSec / 60}m ago"
                     diffSec < 86400 -> "${diffSec / 3600}h ago"
                     else -> "${diffSec / 86400}d ago"
@@ -251,24 +271,30 @@ fun applyFormat(format: String, value: String, numVal: Double?, variable: Markdo
             }
         }
         fmt == "countdown" -> {
+            val now = System.currentTimeMillis()
             val targetTs: Long? = when (variable) {
                 is MarkdownVariable.DateVal -> variable.timestampMs
                 is MarkdownVariable.NumberVal -> {
                     val n = variable.value
                     if (n > 1_000_000_000_000.0) n.toLong()
                     else if (n > 1_000_000_000.0) (n * 1000).toLong()
-                    else System.currentTimeMillis() + (n * 1000).toLong()
+                    else {
+                        val anchor = referenceTimestampMs ?: countdownAnchors.getOrPut("num_${n}") { now }
+                        anchor + (n * 1000).toLong()
+                    }
                 }
                 else -> {
                     MarkdownVariable.parseDate(value)?.time ?: value.toDoubleOrNull()?.let { n ->
                         if (n > 1_000_000_000_000.0) n.toLong()
                         else if (n > 1_000_000_000.0) (n * 1000).toLong()
-                        else System.currentTimeMillis() + (n * 1000).toLong()
+                        else {
+                            val anchor = referenceTimestampMs ?: countdownAnchors.getOrPut("str_${value}") { now }
+                            anchor + (n * 1000).toLong()
+                        }
                     }
                 }
             }
             if (targetTs != null) {
-                val now = System.currentTimeMillis()
                 val diffMs = targetTs - now
                 if (diffMs <= 0) {
                     "00:00"
@@ -385,8 +411,10 @@ fun resolveInterpolation(
         var numResult: Double? = null
         var strResult: String? = null
         val rawVal = variable?.asString()
+        val isDateLike = variable is MarkdownVariable.DateVal ||
+            (rawVal != null && Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""").containsMatchIn(rawVal.trim()))
         val exprToEval = when {
-            rawVal != null && com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(rawVal) -> rawVal
+            !isDateLike && rawVal != null && com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(rawVal) -> rawVal
             com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(key) -> key
             else -> null
         }
@@ -934,6 +962,7 @@ internal fun parseStyleSpec(spec: String): SpanStyle? {
     if (tokens.isEmpty()) return null
 
     var color: Color? = null
+    var background: Color? = null
     var fontWeight: FontWeight? = null
     var fontStyle: FontStyle? = null
     var fontSize: TextUnit = TextUnit.Unspecified
@@ -944,84 +973,94 @@ internal fun parseStyleSpec(spec: String): SpanStyle? {
     for (rawToken in tokens) {
         val token = rawToken.lowercase().trim()
         val clean = token.removePrefix(".")
-        when (clean) {
-            "bold" -> {
+        when {
+            clean == "bold" -> {
                 fontWeight = FontWeight.Bold
                 matchedAny = true
             }
-            "semibold" -> {
+            clean == "semibold" -> {
                 fontWeight = FontWeight.SemiBold
                 matchedAny = true
             }
-            "medium" -> {
+            clean == "medium" -> {
                 fontWeight = FontWeight.Medium
                 matchedAny = true
             }
-            "light" -> {
+            clean == "light" -> {
                 fontWeight = FontWeight.Light
                 matchedAny = true
             }
-            "italic" -> {
+            clean == "italic" -> {
                 fontStyle = FontStyle.Italic
                 matchedAny = true
             }
-            "underline" -> {
+            clean == "underline" -> {
                 textDecoration = TextDecoration.Underline
                 matchedAny = true
             }
-            "strikethrough", "strike" -> {
+            clean == "strikethrough" || clean == "strike" -> {
                 textDecoration = TextDecoration.LineThrough
                 matchedAny = true
             }
-            "monospaced", "monospace", "code" -> {
+            clean == "monospaced" || clean == "monospace" || clean == "code" -> {
                 fontFamily = FontFamily.Monospace
                 matchedAny = true
             }
-            "largetitle" -> {
+            clean == "largetitle" -> {
                 fontSize = 32.sp
                 if (fontWeight == null) fontWeight = FontWeight.Bold
                 matchedAny = true
             }
-            "title" -> {
+            clean == "title" -> {
                 fontSize = 24.sp
                 if (fontWeight == null) fontWeight = FontWeight.Bold
                 matchedAny = true
             }
-            "title2" -> {
+            clean == "title2" -> {
                 fontSize = 20.sp
                 if (fontWeight == null) fontWeight = FontWeight.SemiBold
                 matchedAny = true
             }
-            "title3" -> {
+            clean == "title3" -> {
                 fontSize = 18.sp
                 if (fontWeight == null) fontWeight = FontWeight.SemiBold
                 matchedAny = true
             }
-            "headline" -> {
+            clean == "headline" -> {
                 fontSize = 16.sp
                 if (fontWeight == null) fontWeight = FontWeight.SemiBold
                 matchedAny = true
             }
-            "subheadline" -> {
+            clean == "subheadline" -> {
                 fontSize = 14.sp
                 if (fontWeight == null) fontWeight = FontWeight.Medium
                 matchedAny = true
             }
-            "body" -> {
+            clean == "body" -> {
                 fontSize = 15.sp
                 matchedAny = true
             }
-            "callout" -> {
+            clean == "callout" -> {
                 fontSize = 14.sp
                 matchedAny = true
             }
-            "caption", "caption2" -> {
+            clean == "caption" || clean == "caption2" -> {
                 fontSize = 12.sp
                 matchedAny = true
             }
-            "footnote" -> {
+            clean == "footnote" -> {
                 fontSize = 11.sp
                 matchedAny = true
+            }
+            clean.startsWith("bg:") || clean.startsWith("background:") -> {
+                val bgToken = rawToken.substringAfter(':').trim()
+                val parsedBg = parseNamedColor(bgToken)
+                if (parsedBg != null) {
+                    background = parsedBg
+                    matchedAny = true
+                } else {
+                    return null
+                }
             }
             else -> {
                 val parsedColor = parseNamedColor(clean) ?: parseNamedColor(rawToken)
@@ -1038,6 +1077,7 @@ internal fun parseStyleSpec(spec: String): SpanStyle? {
     if (!matchedAny) return null
     return SpanStyle(
         color = color ?: Color.Unspecified,
+        background = background ?: Color.Unspecified,
         fontSize = fontSize,
         fontWeight = fontWeight,
         fontStyle = fontStyle,

@@ -19,3 +19,23 @@ data class MarkdownBlockConfiguration(
  */
 val LocalMarkdownBlockStyles = compositionLocalOf<Map<String, MarkdownBlockContent>> { emptyMap() }
 
+/**
+ * Global block style registry with `.clear()` for parity with Web and Swift (RFC §4).
+ */
+object MarkdownBlockStyleRegistry {
+    private val styles = java.util.concurrent.ConcurrentHashMap<String, MarkdownBlockContent>()
+
+    fun register(archetype: String, renderer: MarkdownBlockContent) {
+        styles[archetype.lowercase().trim()] = renderer
+    }
+
+    fun resolve(archetype: String): MarkdownBlockContent? = styles[archetype.lowercase().trim()]
+
+    fun all(): Map<String, MarkdownBlockContent> = styles.toMap()
+
+    fun clear() {
+        styles.clear()
+    }
+}
+
+

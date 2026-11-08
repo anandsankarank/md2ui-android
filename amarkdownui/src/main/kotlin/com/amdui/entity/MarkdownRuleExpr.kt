@@ -198,11 +198,21 @@ sealed class MarkdownRuleExpr {
         }
         is RegexMatch -> {
             val v = resolveField(field, state)?.asString() ?: ""
-            Regex(pattern).containsMatchIn(v)
+            if (!isSafeRegexPattern(pattern)) false
+            else try {
+                Regex(pattern).containsMatchIn(v)
+            } catch (_: Exception) {
+                false
+            }
         }
         is RegexNotMatch -> {
             val v = resolveField(field, state)?.asString() ?: ""
-            if (v.isEmpty()) false else !Regex(pattern).containsMatchIn(v)
+            if (v.isEmpty() || !isSafeRegexPattern(pattern)) false
+            else try {
+                !Regex(pattern).containsMatchIn(v)
+            } catch (_: Exception) {
+                false
+            }
         }
         is NumericLT -> {
             val lhsNum = resolveNumeric(field, state) ?: if (rhsField == null) 0.0 else return false
@@ -302,5 +312,15 @@ sealed class MarkdownRuleExpr {
             if (num != null) return MarkdownVariable.NumberVal(num)
         }
         return null
+    }
+
+    companion object {
+        private val NESTED_QUANTIFIER_REGEX = Regex("""\([^)]*[+*][^)]*\)[+*?{]""")
+
+        fun isSafeRegexPattern(pattern: String): Boolean {
+            if (pattern.isEmpty() || pattern.length > 512) return false
+            if (NESTED_QUANTIFIER_REGEX.containsMatchIn(pattern)) return false
+            return true
+        }
     }
 }

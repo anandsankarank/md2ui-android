@@ -7,7 +7,6 @@ enum class MarkdownMediaKind {
 }
 
 data class MarkdownMedia(
-    val id: String = java.util.UUID.randomUUID().toString(),
     val kind: MarkdownMediaKind,
     val url: String,
     val title: String? = null,
@@ -20,7 +19,8 @@ data class MarkdownMedia(
     val loop: Boolean = false,
     val muted: Boolean = false,
     val controls: Boolean = true,
-    val style: String? = null
+    val style: String? = null,
+    val id: String = "media-${kind.name}-$url"
 ) {
     val resolvedEmbedUrl: String?
         get() {

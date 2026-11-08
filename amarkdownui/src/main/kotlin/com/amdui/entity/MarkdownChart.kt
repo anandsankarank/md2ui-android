@@ -19,20 +19,19 @@ enum class MarkdownChartColorMode {
 }
 
 data class MarkdownChartPoint(
-    val id: String = UUID.randomUUID().toString(),
     val x: String,
     val y: Double,
-    val total: Double = 100.0
+    val total: Double = 100.0,
+    val id: String = "point-$x-$y-$total"
 )
 
 data class MarkdownChartSeries(
-    val id: String = UUID.randomUUID().toString(),
     val name: String,
-    val points: List<MarkdownChartPoint>
+    val points: List<MarkdownChartPoint>,
+    val id: String = "series-$name"
 )
 
 data class MarkdownChartData(
-    val id: String = UUID.randomUUID().toString(),
     val type: MarkdownChartType,
     val colorMode: MarkdownChartColorMode = MarkdownChartColorMode.Standard,
     val xLabel: String = "",
@@ -42,7 +41,8 @@ data class MarkdownChartData(
     val rawAlignments: List<MarkdownTag.TableAlignment> = emptyList(),
     val selectionVariable: String? = null,
     val triggers: List<String> = emptyList(),
-    val isInteractive: Boolean = false
+    val isInteractive: Boolean = false,
+    val id: String = "chart-${type.name}-$xLabel"
 )
 
 object MarkdownChartParser {

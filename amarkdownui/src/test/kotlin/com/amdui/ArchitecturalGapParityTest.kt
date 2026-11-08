@@ -374,4 +374,232 @@ class ArchitecturalGapParityTest {
         assertEquals("Order: SHIPPED", annotated.text)
         assertTrue(annotated.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.item.color == Color(0xFF38BDF8) })
     }
+
+    // =========================================================================
+    // 7. Claude Review Parity: Host State Preservation, Submit Values, Composite
+    //    Triggers, Deterministic IDs, Active-Branch Validation, ReDoS Guard,
+    //    Date/Countdown/RelativeTime Parity, and Unclosed Action EOF Recovery
+    // =========================================================================
+
+    @Test
+    fun `seedDocumentVariablesAndInputDefaults preserves host state over document defaults`() {
+        val md = """
+            @theme("light")
+            ??? username: text
+            default: "guest"
+            ???
+        """.trimIndent()
+        val parsed = parseDoc(md)
+        val state = mutableMapOf<String, MarkdownVariable>(
+            "theme" to MarkdownVariable.StringVal("dark"),
+            "username" to MarkdownVariable.StringVal("host_admin")
+        )
+        seedDocumentVariablesAndInputDefaults(parsed.blocks, parsed.variables, state)
+        assertEquals("dark", state["theme"]?.asString())
+        assertEquals("host_admin", state["username"]?.asString())
+    }
+
+    @Test
+    fun `executeActionTrigger validates on submit and blocks invalid submit`() {
+        val md = """
+            ??? email: email
+            /// email: empty -> "Email is required"
+            ???
+        """.trimIndent()
+        val parser = MarkdownSAXParser()
+        val accumulator = MarkdownUIAccumulator()
+        parser.listener = accumulator
+        parser.parse(md)
+        val blocks = accumulator.getResult()
+        val inputs = MarkdownFormValidator.collectInputs(blocks)
+
+        // Invalid submit (empty)
+        val invalidState = mutableMapOf<String, MarkdownVariable>()
+        val invalidErrors = androidx.compose.runtime.mutableStateOf<Map<String, String>>(emptyMap())
+        val invalidSucceeded = executeActionTrigger(
+            trigger = MarkdownAction.Trigger.Submit("form", listOf("email")),
+            state = invalidState,
+            documentInputs = inputs,
+            documentRules = parser.rules,
+            inputErrors = invalidErrors,
+            blocks = blocks
+        )
+        assertFalse(invalidSucceeded)
+        assertEquals("Email is required", invalidErrors.value["email"])
+
+        // Valid submit
+        val validState = mutableMapOf<String, MarkdownVariable>(
+            "email" to MarkdownVariable.StringVal("ada@lovelace.org")
+        )
+        val validErrors = androidx.compose.runtime.mutableStateOf<Map<String, String>>(emptyMap())
+        val validSucceeded = executeActionTrigger(
+            trigger = MarkdownAction.Trigger.Submit("form", listOf("email")),
+            state = validState,
+            documentInputs = inputs,
+            documentRules = parser.rules,
+            inputErrors = validErrors,
+            blocks = blocks
+        )
+        assertTrue(validSucceeded)
+        assertTrue(validErrors.value.isEmpty())
+        val actionWithValues = MarkdownAction(
+            id = "submitBtn",
+            label = "Submit",
+            submittedValues = validState.toMap()
+        )
+        assertEquals("ada@lovelace.org", actionWithValues.submittedValues?.get("email")?.asString())
+    }
+
+    @Test
+    fun `Trigger helpers findAllOpenPanels, findAllOpenUrls, and findAllActions collect all chained triggers`() {
+        val trigger = MarkdownAction.Trigger.parse(
+            "action:set:step=2;action:open-panel:p1;action:open-panel:p2;https://example.com;action:customEvt"
+        )
+        assertEquals(listOf("p1", "p2"), MarkdownAction.Trigger.findAllOpenPanels(trigger).map { it.panelId })
+        assertEquals(listOf("https://example.com"), MarkdownAction.Trigger.findAllOpenUrls(trigger).map { it.url })
+        assertEquals(listOf("customEvt"), MarkdownAction.Trigger.findAllActions(trigger).map { it.payload })
+    }
+
+    @Test
+    fun `active-branch validation skips required inputs inside inactive conditional and group branches`() {
+        val md = """
+            @mode("basic")
+            ??? basicName: text
+            /// basicName: empty -> "Basic name required"
+            ???
+            ||| @mode == "advanced"
+            ??? advancedKey: text
+            /// advancedKey: empty -> "Advanced key required"
+            ???
+            |||
+            ::: card (if: @showSecret)
+            ??? secretCode: text
+            /// secretCode: empty -> "Secret code required"
+            ???
+            :::
+        """.trimIndent()
+        val parser = MarkdownSAXParser()
+        val accumulator = MarkdownUIAccumulator()
+        parser.listener = accumulator
+        parser.parse(md)
+        val blocks = accumulator.getResult()
+        val allInputs = MarkdownFormValidator.collectInputs(blocks)
+        assertEquals(3, allInputs.size)
+
+        val values = mapOf(
+            "mode" to MarkdownVariable.StringVal("basic"),
+            "showSecret" to MarkdownVariable.BoolVal(false),
+            "basicName" to MarkdownVariable.StringVal("Ada")
+        )
+        val activeInputs = MarkdownFormValidator.collectActiveInputs(blocks, values)
+        assertEquals(1, activeInputs.size)
+        assertEquals("basicName", activeInputs[0].id)
+
+        val errors = MarkdownFormValidator.validate(
+            variables = emptyList(),
+            values = values,
+            allInputs = allInputs,
+            documentRules = parser.rules,
+            blocks = blocks
+        )
+        assertTrue("Inactive branch inputs should not produce validation errors: $errors", errors.isEmpty())
+    }
+
+    @Test
+    fun `deterministic IDs are stable across repeated parses of identical markdown`() {
+        val md = """
+            ![Demo Video](https://example.com/demo.mp4)
+        """.trimIndent()
+        val first = parseDoc(md).blocks
+        val second = parseDoc(md).blocks
+        val media1 = first[0] as MarkdownBlockType.MediaBlock
+        val media2 = second[0] as MarkdownBlockType.MediaBlock
+        assertEquals(media1.media.id, media2.media.id)
+
+        val chart1 = com.amdui.entity.MarkdownChartParser.buildChartData(
+            type = com.amdui.entity.MarkdownChartType.Bar,
+            headers = listOf("Month", "Revenue"),
+            rows = listOf(listOf("Jan", "100"))
+        )!!
+        val chart2 = com.amdui.entity.MarkdownChartParser.buildChartData(
+            type = com.amdui.entity.MarkdownChartType.Bar,
+            headers = listOf("Month", "Revenue"),
+            rows = listOf(listOf("Jan", "100"))
+        )!!
+        assertEquals(chart1.id, chart2.id)
+        assertEquals(chart1.series[0].id, chart2.series[0].id)
+        assertEquals(chart1.series[0].points[0].id, chart2.series[0].points[0].id)
+    }
+
+    @Test
+    fun `ReDoS guard rejects nested quantifiers safely`() {
+        assertFalse(MarkdownRuleExpr.isSafeRegexPattern("(a+)+$"))
+        assertTrue(MarkdownRuleExpr.isSafeRegexPattern("^[A-Za-z0-9]+$"))
+        val unsafeExpr = MarkdownRuleExpr.RegexMatch("input", "(a+)+$")
+        assertFalse(unsafeExpr.evaluate(mapOf("input" to MarkdownVariable.StringVal("aaaaaaaaaaaaaaaaaaaa!"))))
+    }
+
+    @Test
+    fun `leading at-sigil in rule expressions and unclosed action fence EOF recovery`() {
+        val expr = MarkdownRuleExprParser.parse("@score >= 80 && @role in [admin, member]")
+        val state = mapOf(
+            "score" to MarkdownVariable.NumberVal(90.0),
+            "role" to MarkdownVariable.StringVal("admin")
+        )
+        assertTrue(expr.evaluate(state))
+
+        val unclosedActionMd = """
+            !!! saveBtn
+            trigger: action:submit
+            ---
+            Save Changes
+        """.trimIndent()
+        val parsed = parseDoc(unclosedActionMd)
+        assertEquals(1, parsed.blocks.size)
+        val actionBlock = parsed.blocks[0] as MarkdownBlockType.ActionBlock
+        assertEquals("saveBtn", actionBlock.action.id)
+        assertEquals("Save Changes", actionBlock.action.label)
+
+        val diagnostics = MarkdownSAXParser.lint(unclosedActionMd)
+        assertEquals(1, diagnostics.size)
+        assertEquals("!!!", diagnostics[0].fence)
+    }
+
+    @Test
+    fun `date, percent, countdown, and relativeTime filters match cross-platform spec`() {
+        com.amdui.parser.InlineMarkdownParser.resetCountdownAnchors()
+        val vars = mapOf(
+            "d" to MarkdownVariable.from("2025-12-31"),
+            "ratio" to MarkdownVariable.NumberVal(0.256),
+            "wholePct" to MarkdownVariable.NumberVal(42.0),
+            "phone" to MarkdownVariable.StringVal("4155550199")
+        )
+        assertEquals("12/31/25", resolveInterpolation("{{ d || date-short }}", vars))
+        assertEquals("December 31, 2025", resolveInterpolation("{{ d || date-long }}", vars))
+        assertEquals("25.6%", resolveInterpolation("{{ ratio || percent }}", vars))
+        assertEquals("42%", resolveInterpolation("{{ wholePct || percent }}", vars))
+        assertEquals("(415) 555-0199", resolveInterpolation("{{ phone || phone }}", vars))
+
+        val nowMs = 1_700_000_000_000L
+        assertEquals(
+            "just now",
+            com.amdui.parser.InlineMarkdownParser.applyFormat(
+                "relativeTime",
+                "",
+                null,
+                MarkdownVariable.DateVal(nowMs - 2000L),
+                referenceTimestampMs = nowMs
+            )
+        )
+        assertEquals(
+            "in 5m",
+            com.amdui.parser.InlineMarkdownParser.applyFormat(
+                "relativeTime",
+                "",
+                null,
+                MarkdownVariable.DateVal(nowMs + 300_000L),
+                referenceTimestampMs = nowMs
+            )
+        )
+    }
 }

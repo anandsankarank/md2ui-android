@@ -9,7 +9,8 @@ data class MarkdownAction(
     val trigger: Trigger? = null,
     val style: Style = Style.Primary,
     val attributes: Map<String, String> = emptyMap(),
-    val referencedPanelId: String? = null
+    val referencedPanelId: String? = null,
+    val submittedValues: Map<String, MarkdownVariable>? = null
 ) {
     sealed class Style {
         object Primary : Style()
@@ -44,6 +45,7 @@ data class MarkdownAction(
         data class Submit(val formId: String, val arguments: List<String>) : Trigger()
         data class InsertItem(val arrayKey: String, val payload: String) : Trigger()
         data class RemoveItem(val arrayKey: String, val match: String) : Trigger()
+        data class OpenUrl(val url: String) : Trigger()
         data class Composite(val triggers: List<Trigger>) : Trigger()
         object Dismiss : Trigger()
 
@@ -101,6 +103,17 @@ data class MarkdownAction(
                 }
 
                 return when {
+                    lower.startsWith("open-url:") -> {
+                        val url = trimmed.substring(9).trim()
+                        OpenUrl(url)
+                    }
+                    lower.startsWith("url:") -> {
+                        val url = trimmed.substring(4).trim()
+                        OpenUrl(url)
+                    }
+                    lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("mailto:") || lower.startsWith("tel:") -> {
+                        OpenUrl(trimmed)
+                    }
                     lower.startsWith("open-panel:") -> {
                         val id = trimmed.substring(11).trim().trimStart('/')
                         OpenPanel(id)
@@ -144,6 +157,30 @@ data class MarkdownAction(
                 is OpenPanel -> trigger
                 is Composite -> trigger.triggers.firstNotNullOfOrNull { findOpenPanel(it) }
                 else -> null
+            }
+
+            fun findAllOpenPanels(trigger: Trigger?): List<OpenPanel> = when (trigger) {
+                is OpenPanel -> listOf(trigger)
+                is Composite -> trigger.triggers.flatMap { findAllOpenPanels(it) }
+                else -> emptyList()
+            }
+
+            fun findAllOpenUrls(trigger: Trigger?): List<OpenUrl> = when (trigger) {
+                is OpenUrl -> listOf(trigger)
+                is Composite -> trigger.triggers.flatMap { findAllOpenUrls(it) }
+                else -> emptyList()
+            }
+
+            fun findAllSubmits(trigger: Trigger?): List<Submit> = when (trigger) {
+                is Submit -> listOf(trigger)
+                is Composite -> trigger.triggers.flatMap { findAllSubmits(it) }
+                else -> emptyList()
+            }
+
+            fun findAllActions(trigger: Trigger?): List<Action> = when (trigger) {
+                is Action -> listOf(trigger)
+                is Composite -> trigger.triggers.flatMap { findAllActions(it) }
+                else -> emptyList()
             }
 
             fun isDismiss(trigger: Trigger?): Boolean = when (trigger) {

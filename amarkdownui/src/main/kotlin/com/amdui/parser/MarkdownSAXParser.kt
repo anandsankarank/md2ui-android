@@ -117,4 +117,8 @@ class MarkdownSAXParser(
         // Close any remaining implicit blocks at EOF
         context.closeImplicitBlocks(excluding = null)
     }
+
+    companion object {
+        fun lint(markdown: String): List<MarkdownParserDiagnostic> = MarkdownFenceLinter.lint(markdown)
+    }
 }

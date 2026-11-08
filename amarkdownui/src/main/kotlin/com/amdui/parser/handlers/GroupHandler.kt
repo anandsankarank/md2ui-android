@@ -144,6 +144,15 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
                 attributes["min-cell-width"] = minCellMatch.groupValues[1]
             }
 
+            val ifParenMatch = Regex("""\(\s*if:\s*([^)]+)\)""", RegexOption.IGNORE_CASE).find(spec)
+            if (ifParenMatch != null) {
+                attributes["if"] = unquote(ifParenMatch.groupValues[1].trim())
+            }
+            val unlessParenMatch = Regex("""\(\s*unless:\s*([^)]+)\)""", RegexOption.IGNORE_CASE).find(spec)
+            if (unlessParenMatch != null) {
+                attributes["unless"] = unquote(unlessParenMatch.groupValues[1].trim())
+            }
+
             var i = 0
             while (i < parts.size) {
                 val part = parts[i]
@@ -152,28 +161,32 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
 
                 if (lower == "if:") {
                     i++
-                    if (i < parts.size) {
+                    if (i < parts.size && !attributes.containsKey("if")) {
                         attributes["if"] = unquote(parts[i].trim().trim('(', ')', ','))
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("if:")) {
-                    attributes["if"] = unquote(cleanPart.substring(3).trim().trim('(', ')', ','))
+                    if (!attributes.containsKey("if")) {
+                        attributes["if"] = unquote(cleanPart.substring(3).trim().trim('(', ')', ','))
+                    }
                     i++
                     continue
                 }
 
                 if (lower == "unless:") {
                     i++
-                    if (i < parts.size) {
+                    if (i < parts.size && !attributes.containsKey("unless")) {
                         attributes["unless"] = unquote(parts[i].trim().trim('(', ')', ','))
                     }
                     i++
                     continue
                 }
                 if (lower.startsWith("unless:")) {
-                    attributes["unless"] = unquote(cleanPart.substring(7).trim().trim('(', ')', ','))
+                    if (!attributes.containsKey("unless")) {
+                        attributes["unless"] = unquote(cleanPart.substring(7).trim().trim('(', ')', ','))
+                    }
                     i++
                     continue
                 }
@@ -702,11 +715,19 @@ class GroupHandler : MarkdownLineHandler, MarkdownResettableHandler, MarkdownFin
             token.contains(",") -> ','
             else -> return null
         }
-        val parts = token.split(sep, limit = 2).map { it.trim() }
-        if (parts.size == 2 && parts[0].isNotEmpty() && parts[1].isNotEmpty()) {
+        val parts = token.split(sep).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size >= 2) {
             val validLayouts = setOf("row", "column", "grid", "auto", "flow", "carousel", "skeleton")
-            if (parts[1].lowercase() in validLayouts || parts[0].lowercase() == "skeleton") {
-                return Pair(parts[0], parts[1])
+            val layoutPart = parts.firstOrNull { p ->
+                val base = p.substringBefore('(').trim().lowercase()
+                base in validLayouts
+            }
+            val styleParts = parts.filter { it != layoutPart }
+            val styleJoined = if (styleParts.isNotEmpty()) styleParts.joinToString("+") else parts[0]
+            if (layoutPart != null) {
+                return Pair(styleJoined, layoutPart.substringBefore('(').trim())
+            } else if (parts.size >= 2) {
+                return Pair(parts[0], parts.last())
             }
         }
         return null

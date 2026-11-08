@@ -76,12 +76,14 @@ fun MarkdownActionView(
     val documentRules = LocalDocumentRules.current
     val actionExecutorProvided = LocalActionExecutorProvided.current
     val effectiveOnAction = onAction ?: LocalOnAction.current
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
 
     val handleClick: () -> Unit = {
         if (actionExecutorProvided && effectiveOnAction != null) {
             effectiveOnAction.invoke(action)
         } else {
             var shouldProceed = true
+            var snapshotValues: Map<String, MarkdownVariable>? = null
             state?.let { stateHolder ->
                 val current = stateHolder.value.toMutableMap()
                 val success = executeActionTrigger(
@@ -93,13 +95,25 @@ fun MarkdownActionView(
                 )
                 if (success) {
                     stateHolder.value = current
+                    snapshotValues = current.toMap()
                 } else {
                     shouldProceed = false
                 }
             }
 
             if (shouldProceed) {
-                effectiveOnAction?.invoke(action)
+                for (openUrl in MarkdownAction.Trigger.findAllOpenUrls(action.trigger)) {
+                    try {
+                        uriHandler.openUri(openUrl.url)
+                    } catch (_: Exception) {}
+                }
+                val submits = MarkdownAction.Trigger.findAllSubmits(action.trigger)
+                val dispatchedAction = if (submits.isNotEmpty() && snapshotValues != null) {
+                    action.copy(submittedValues = snapshotValues)
+                } else {
+                    action
+                }
+                effectiveOnAction?.invoke(dispatchedAction)
             }
         }
     }
@@ -306,14 +320,15 @@ fun executeActionTrigger(
     state: MutableMap<String, MarkdownVariable>,
     documentInputs: List<com.amdui.entity.MarkdownInput> = emptyList(),
     documentRules: List<com.amdui.entity.MarkdownRule> = emptyList(),
-    inputErrors: MutableState<Map<String, String>>? = null
+    inputErrors: MutableState<Map<String, String>>? = null,
+    blocks: List<com.amdui.entity.MarkdownBlockType> = emptyList()
 ): Boolean {
     if (trigger == null) return true
 
     return when (trigger) {
         is MarkdownAction.Trigger.Composite -> {
             for (sub in trigger.triggers) {
-                if (!executeActionTrigger(sub, state, documentInputs, documentRules, inputErrors)) {
+                if (!executeActionTrigger(sub, state, documentInputs, documentRules, inputErrors, blocks)) {
                     return false
                 }
             }
@@ -324,7 +339,8 @@ fun executeActionTrigger(
                 variables = trigger.arguments,
                 values = state,
                 allInputs = documentInputs,
-                documentRules = documentRules
+                documentRules = documentRules,
+                blocks = blocks
             )
             if (errors.isNotEmpty()) {
                 inputErrors?.value = errors
