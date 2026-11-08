@@ -7,9 +7,35 @@ import com.amdui.entity.MarkdownRuleExpr
  */
 object MarkdownRuleExprParser {
 
+    private val parseCache = java.util.concurrent.ConcurrentHashMap<String, MarkdownRuleExpr>()
+    private val LEN_COMPARE_REGEX = Regex("""^length(?:\(@?([\w$.]+)\))?\s*(<=|>=|==|!=|<|>)\s*length(?:\(@?([\w$.]+)\))?$""", RegexOption.IGNORE_CASE)
+    private val LEN_NUM_REGEX = Regex("""^length(?:\(@?([\w$.]+)\))?\s*(<=|>=|==|!=|<|>)\s*(\d+)$""", RegexOption.IGNORE_CASE)
+    private val EQ_FIELD_SPLIT_REGEX = Regex("""==\s*@""")
+    private val NEQ_FIELD_SPLIT_REGEX = Regex("""!=\s*@""")
+    private val COUNT_REGEX = Regex("""^@?([\w$.]+)#\s*(>=|<=|==|!=|>|<)\s*(\d+)$""")
+    private val NOT_IN_SET_REGEX = Regex("""^@?([\w$.]+)\s*(?:not\s+in|!=)\s*\[(.*)\]$""", RegexOption.IGNORE_CASE)
+    private val IN_SET_REGEX = Regex("""^@?([\w$.]+)\s*(?:in|==|=)\s*\[(.*)\]$""", RegexOption.IGNORE_CASE)
+    private val MOD_REGEX = Regex("""^@?([\w$.]+)\s*%\s*(-?[\d.]+)\s*(!=|==|=)\s*(-?[\d.]+)$""")
+    private val NUM_REGEX = Regex("""^@?([\w$.]+)\s*(>=|<=|>|<)\s*(-?[\d.]+|@?[\w$.]+)$""")
+    private val EQ_REGEX = Regex("""^@?([\w$.]+)\s*(?:==|=)\s*(.+)$""")
+    private val NEQ_REGEX = Regex("""^@?([\w$.]+)\s*!=\s*(.+)$""")
+
     fun parse(raw: String, contextField: String? = null): MarkdownRuleExpr {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return MarkdownRuleExpr.Truthy("")
+
+        val cacheKey = "${contextField ?: ""}|$trimmed"
+        parseCache[cacheKey]?.let { return it }
+
+        val parsed = parseInternal(trimmed, contextField)
+        if (parseCache.size >= 512) {
+            parseCache.clear()
+        }
+        parseCache[cacheKey] = parsed
+        return parsed
+    }
+
+    private fun parseInternal(trimmed: String, contextField: String? = null): MarkdownRuleExpr {
 
         if (trimmed.equals("true", ignoreCase = true)) return MarkdownRuleExpr.Literal(true)
         if (trimmed.equals("false", ignoreCase = true)) return MarkdownRuleExpr.Literal(false)
@@ -85,8 +111,7 @@ object MarkdownRuleExprParser {
 
     private fun parseComparison(expr: String, contextField: String? = null): MarkdownRuleExpr {
         // Cross-field length comparisons: length <= length(other)
-        val lenCompareRegex = Regex("""^length(?:\(@?([\w$.]+)\))?\s*(<=|>=|==|!=|<|>)\s*length(?:\(@?([\w$.]+)\))?$""", RegexOption.IGNORE_CASE)
-        val lenCompMatch = lenCompareRegex.matchEntire(expr)
+        val lenCompMatch = LEN_COMPARE_REGEX.matchEntire(expr)
         if (lenCompMatch != null) {
             val lhs = cleanField(lenCompMatch.groupValues[1]).ifEmpty { contextField ?: "length" }
             val op = lenCompMatch.groupValues[2]
@@ -95,8 +120,7 @@ object MarkdownRuleExprParser {
         }
 
         // Numeric length comparisons: length < 3 or length(skills) < 2
-        val lenNumRegex = Regex("""^length(?:\(@?([\w$.]+)\))?\s*(<=|>=|==|!=|<|>)\s*(\d+)$""", RegexOption.IGNORE_CASE)
-        val lenNumMatch = lenNumRegex.matchEntire(expr)
+        val lenNumMatch = LEN_NUM_REGEX.matchEntire(expr)
         if (lenNumMatch != null) {
             val lhs = cleanField(lenNumMatch.groupValues[1]).ifEmpty { contextField ?: "length" }
             val op = lenNumMatch.groupValues[2]
@@ -113,17 +137,16 @@ object MarkdownRuleExprParser {
         }
         // Cross-field equality: field == @other
         if (expr.contains("== @") || expr.contains("==@")) {
-            val parts = expr.split(Regex("""==\s*@"""))
+            val parts = expr.split(EQ_FIELD_SPLIT_REGEX)
             return MarkdownRuleExpr.EqualsField(cleanField(parts[0]), cleanField(parts[1]))
         }
         if (expr.contains("!= @") || expr.contains("!=@")) {
-            val parts = expr.split(Regex("""!=\s*@"""))
+            val parts = expr.split(NEQ_FIELD_SPLIT_REGEX)
             return MarkdownRuleExpr.NotEqualsField(cleanField(parts[0]), cleanField(parts[1]))
         }
 
         // Selection count: field# >= n, field# <= n, field# == n, field# != n, field# > n, field# < n
-        val countRegex = Regex("""^@?([\w$.]+)#\s*(>=|<=|==|!=|>|<)\s*(\d+)$""")
-        val countMatch = countRegex.matchEntire(expr)
+        val countMatch = COUNT_REGEX.matchEntire(expr)
         if (countMatch != null) {
             val field = cleanField(countMatch.groupValues[1])
             val op = countMatch.groupValues[2]
@@ -140,8 +163,7 @@ object MarkdownRuleExprParser {
         }
 
         // NotInSet: field not in [a, b, c] or field != [a, b, c]
-        val notInSetRegex = Regex("""^@?([\w$.]+)\s*(?:not\s+in|!=)\s*\[(.*)\]$""", RegexOption.IGNORE_CASE)
-        val notInSetMatch = notInSetRegex.matchEntire(expr)
+        val notInSetMatch = NOT_IN_SET_REGEX.matchEntire(expr)
         if (notInSetMatch != null) {
             val field = cleanField(notInSetMatch.groupValues[1])
             val items = notInSetMatch.groupValues[2].split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
@@ -149,8 +171,7 @@ object MarkdownRuleExprParser {
         }
 
         // InSet: field in [a, b, c] or field = [a, b, c] or field == [a, b, c]
-        val inSetRegex = Regex("""^@?([\w$.]+)\s*(?:in|==|=)\s*\[(.*)\]$""", RegexOption.IGNORE_CASE)
-        val inSetMatch = inSetRegex.matchEntire(expr)
+        val inSetMatch = IN_SET_REGEX.matchEntire(expr)
         if (inSetMatch != null) {
             val field = cleanField(inSetMatch.groupValues[1])
             val items = inSetMatch.groupValues[2].split(',').map { it.trim().trim('"', '\'') }.filter { it.isNotEmpty() }
@@ -158,8 +179,7 @@ object MarkdownRuleExprParser {
         }
 
         // Modulo: field % n != r or field % n == r or field % n = r
-        val modRegex = Regex("""^@?([\w$.]+)\s*%\s*(-?[\d.]+)\s*(!=|==|=)\s*(-?[\d.]+)$""")
-        val modMatch = modRegex.matchEntire(expr)
+        val modMatch = MOD_REGEX.matchEntire(expr)
         if (modMatch != null) {
             val field = cleanField(modMatch.groupValues[1])
             val divisor = modMatch.groupValues[2].toDoubleOrNull() ?: 1.0
@@ -189,8 +209,7 @@ object MarkdownRuleExprParser {
         }
 
         // Numeric >=, <=, >, < (with numeric literal or state variable identifier on RHS)
-        val numRegex = Regex("""^@?([\w$.]+)\s*(>=|<=|>|<)\s*(-?[\d.]+|@?[\w$.]+)$""")
-        val numMatch = numRegex.matchEntire(expr)
+        val numMatch = NUM_REGEX.matchEntire(expr)
         if (numMatch != null) {
             val field = cleanField(numMatch.groupValues[1])
             val op = numMatch.groupValues[2]
@@ -217,8 +236,7 @@ object MarkdownRuleExprParser {
         }
 
         // Equality: field == "val" or field = "val"
-        val eqRegex = Regex("""^@?([\w$.]+)\s*(?:==|=)\s*(.+)$""")
-        val eqMatch = eqRegex.matchEntire(expr)
+        val eqMatch = EQ_REGEX.matchEntire(expr)
         if (eqMatch != null) {
             val field = cleanField(eqMatch.groupValues[1])
             val value = eqMatch.groupValues[2].trim().trim('"', '\'')
@@ -226,8 +244,7 @@ object MarkdownRuleExprParser {
         }
 
         // Inequality: field != "val"
-        val neqRegex = Regex("""^@?([\w$.]+)\s*!=\s*(.+)$""")
-        val neqMatch = neqRegex.matchEntire(expr)
+        val neqMatch = NEQ_REGEX.matchEntire(expr)
         if (neqMatch != null) {
             val field = cleanField(neqMatch.groupValues[1])
             val value = neqMatch.groupValues[2].trim().trim('"', '\'')

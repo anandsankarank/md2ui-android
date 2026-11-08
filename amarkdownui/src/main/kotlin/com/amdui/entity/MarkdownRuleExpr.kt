@@ -198,20 +198,15 @@ sealed class MarkdownRuleExpr {
         }
         is RegexMatch -> {
             val v = resolveField(field, state)?.asString() ?: ""
-            if (!isSafeRegexPattern(pattern)) false
-            else try {
-                Regex(pattern).containsMatchIn(v)
-            } catch (_: Exception) {
-                false
-            }
+            val compiled = compiledRegex(pattern)
+            compiled != null && compiled.containsMatchIn(v)
         }
         is RegexNotMatch -> {
             val v = resolveField(field, state)?.asString() ?: ""
-            if (v.isEmpty() || !isSafeRegexPattern(pattern)) false
-            else try {
-                !Regex(pattern).containsMatchIn(v)
-            } catch (_: Exception) {
-                false
+            if (v.isEmpty()) false
+            else {
+                val compiled = compiledRegex(pattern)
+                compiled != null && !compiled.containsMatchIn(v)
             }
         }
         is NumericLT -> {
@@ -287,7 +282,7 @@ sealed class MarkdownRuleExpr {
         val s = v.asString().trim()
         if (s.isEmpty()) return null
         s.toDoubleOrNull()?.let { return it }
-        if (Regex("""^\d{4}-\d{2}-\d{2}$""").matches(s)) {
+        if (ISO_DATE_NUM_REGEX.matches(s)) {
             return s.replace("-", "").toDoubleOrNull()
         }
         return null
@@ -316,11 +311,26 @@ sealed class MarkdownRuleExpr {
 
     companion object {
         private val NESTED_QUANTIFIER_REGEX = Regex("""\([^)]*[+*][^)]*\)[+*?{]""")
+        private val ISO_DATE_NUM_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
+        private val regexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
 
         fun isSafeRegexPattern(pattern: String): Boolean {
             if (pattern.isEmpty() || pattern.length > 512) return false
             if (NESTED_QUANTIFIER_REGEX.containsMatchIn(pattern)) return false
             return true
+        }
+
+        fun compiledRegex(pattern: String): Regex? {
+            if (!isSafeRegexPattern(pattern)) return null
+            regexCache[pattern]?.let { return it }
+            return try {
+                val r = Regex(pattern)
+                if (regexCache.size >= 512) regexCache.clear()
+                regexCache[pattern] = r
+                r
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 }

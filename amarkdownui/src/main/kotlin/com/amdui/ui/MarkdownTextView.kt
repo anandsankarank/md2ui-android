@@ -45,8 +45,9 @@ fun MarkdownTextView(
 ) {
     val theme = LocalMarkdownTheme.current
     var tick by remember { mutableStateOf(0L) }
+    val hasInterpolation = remember(text) { text.contains("{{") }
     val needsLiveTicker = remember(text) {
-        text.contains("countdown", ignoreCase = true) || text.contains("relative", ignoreCase = true)
+        hasInterpolation && (text.contains("countdown", ignoreCase = true) || text.contains("relative", ignoreCase = true))
     }
     if (needsLiveTicker) {
         LaunchedEffect(text) {
@@ -56,10 +57,18 @@ fun MarkdownTextView(
             }
         }
     }
-    val interpolated = remember(text, variables, tick) {
-        sanitizePlatformSymbols(resolveInterpolation(text, variables))
+    val interpolated = if (hasInterpolation) {
+        remember(text, variables, tick) {
+            sanitizePlatformSymbols(resolveInterpolation(text, variables))
+        }
+    } else {
+        remember(text) {
+            sanitizePlatformSymbols(text)
+        }
     }
-    val annotated = parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
+    val annotated = remember(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText) {
+        parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
+    }
 
     val onFootnoteClick = LocalOnFootnoteClick.current
     val onAction = LocalOnAction.current
@@ -109,11 +118,16 @@ fun MarkdownTextView(
     }
 }
 
+private val APPLE_PAY_DUP_REGEX = Regex("""[\uF8FF]\s*Pay\s+Apple\s+Pay""", RegexOption.IGNORE_CASE)
+private val APPLE_PAY_REGEX = Regex("""[\uF8FF]\s*Pay""", RegexOption.IGNORE_CASE)
+private val INTERPOLATION_REGEX = Regex("""\{\{([^}]+)\}(?:\{([^}]+)\}\}?|\}(?:\{([^}]+)\}(?!.*?\{\}))?)""")
+private val DATE_LIKE_REGEX = Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""")
+
 fun sanitizePlatformSymbols(text: String): String {
     if (!text.contains('\uF8FF') && !text.contains('')) return text
     return text
-        .replace(Regex("""[\uF8FF]\s*Pay\s+Apple\s+Pay""", RegexOption.IGNORE_CASE), "Apple Pay")
-        .replace(Regex("""[\uF8FF]\s*Pay""", RegexOption.IGNORE_CASE), "Apple Pay")
+        .replace(APPLE_PAY_DUP_REGEX, "Apple Pay")
+        .replace(APPLE_PAY_REGEX, "Apple Pay")
         .replace("\uF8FF", "")
         .replace("", "")
 }
@@ -350,8 +364,7 @@ fun resolveInterpolation(
     if (!raw.contains("{{")) return raw
 
     // Match `{{ expr }}`, `{{ expr }{styleSpec}}`, `{{ expr }{styleSpec}`, or `{{ expr }}{styleSpec}` (when not followed by `{}`)
-    val regex = Regex("""\{\{([^}]+)\}(?:\{([^}]+)\}\}?|\}(?:\{([^}]+)\}(?!.*?\{\}))?)""")
-    return regex.replace(raw) { matchResult ->
+    return INTERPOLATION_REGEX.replace(raw) { matchResult ->
         val inside = matchResult.groupValues[1].trim()
         val inlineStyleSpec = matchResult.groupValues[2].trim().ifEmpty { matchResult.groupValues[3].trim() }
         val parts = inside.split('|')
@@ -412,7 +425,7 @@ fun resolveInterpolation(
         var strResult: String? = null
         val rawVal = variable?.asString()
         val isDateLike = variable is MarkdownVariable.DateVal ||
-            (rawVal != null && Regex("""^\d{4}[-/]\d{2}[-/]\d{2}""").containsMatchIn(rawVal.trim()))
+            (rawVal != null && DATE_LIKE_REGEX.containsMatchIn(rawVal.trim()))
         val exprToEval = when {
             !isDateLike && rawVal != null && com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(rawVal) -> rawVal
             com.amdui.parser.MarkdownArithmeticEvaluator.hasArithmeticOperators(key) -> key
