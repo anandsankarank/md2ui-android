@@ -4,15 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -20,6 +18,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amdui.entity.MarkdownTag
 import com.amdui.style.LocalMarkdownTheme
+import com.amdui.style.MarkdownTheme
+
+/**
+ * Modifier that decorates an adaptive card container for compact mobile viewports.
+ * Can be used or overridden to customize card surface, borders, corners, and padding.
+ */
+fun Modifier.markdownAdaptiveTableCard(
+    theme: MarkdownTheme,
+    shape: Shape = RoundedCornerShape(theme.dimensions.cardCornerRadius)
+): Modifier = this
+    .fillMaxWidth()
+    .clip(shape)
+    .background(theme.colors.surfaceVariant.copy(alpha = 0.35f))
+    .border(1.dp, theme.colors.border.copy(alpha = 0.5f), shape)
+    .padding(14.dp)
+
+/**
+ * Modifier that decorates the adaptive category column badge.
+ */
+fun Modifier.markdownAdaptiveTableBadge(
+    theme: MarkdownTheme,
+    shape: Shape = RoundedCornerShape(4.dp)
+): Modifier = this
+    .clip(shape)
+    .background(theme.colors.primary.copy(alpha = 0.12f))
+    .padding(horizontal = 6.dp, vertical = 2.dp)
 
 /**
  * Native Adaptive Table Composable (ADR 015):
@@ -47,17 +71,11 @@ fun MarkdownTableView(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 rows.forEach { row ->
-                    OutlinedCard(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.outlinedCardColors(
-                            containerColor = theme.colors.surfaceVariant.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    Box(
+                        modifier = Modifier.markdownAdaptiveTableCard(theme)
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             // Primary Identifier Header
@@ -66,16 +84,14 @@ fun MarkdownTableView(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = theme.colors.primary.copy(alpha = 0.12f)
+                                    Box(
+                                        modifier = Modifier.markdownAdaptiveTableBadge(theme)
                                     ) {
                                         MarkdownTextView(
                                             text = headers.first().uppercase(),
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp,
-                                            color = theme.colors.primary,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            color = theme.colors.primary
                                         )
                                     }
                                     MarkdownTextView(

@@ -16,6 +16,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amdui.style.LocalMarkdownTheme
 
 // MARK: - Data Models
 data class AdaptiveTableData(
@@ -47,22 +48,17 @@ private fun CompactCardStackView(
     data: AdaptiveTableData,
     modifier: Modifier = Modifier
 ) {
+    val theme = LocalMarkdownTheme.current
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         data.rows.forEach { row ->
-            OutlinedCard(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.outlinedCardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier.fillMaxWidth()
+            Box(
+                modifier = Modifier.markdownAdaptiveTableCard(theme)
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Primary Identifier Header
@@ -71,28 +67,26 @@ private fun CompactCardStackView(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                            Box(
+                                modifier = Modifier.markdownAdaptiveTableBadge(theme)
                             ) {
                                 Text(
                                     text = data.headers.first().uppercase(),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = theme.colors.primary
                                 )
                             }
                             Text(
                                 text = row.first(),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = theme.colors.onSurface
                             )
                         }
                         HorizontalDivider(
                             modifier = Modifier.padding(vertical = 4.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
+                            color = theme.colors.border.copy(alpha = 0.5f)
                         )
                     }
 
