@@ -2,18 +2,18 @@ package com.amdui.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -22,7 +22,9 @@ import com.amdui.entity.MarkdownTag
 import com.amdui.style.LocalMarkdownTheme
 
 /**
- * GFM Table composable with responsive column distribution fitting within the screen layout (ADR 015).
+ * Native Adaptive Table Composable (ADR 015):
+ * Automatically switches between a multi-column TableView on wide viewports
+ * and a vertical Card stack on compact mobile screens.
  */
 @Composable
 fun MarkdownTableView(
@@ -35,87 +37,172 @@ fun MarkdownTableView(
     val numCols = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
     if (numCols == 0) return
 
-    val columnWeights = remember(headers, rows, numCols) {
-        (0 until numCols).map { col ->
-            val hLen = headers.getOrNull(col)?.length ?: 0
-            val maxRowLen = rows.maxOfOrNull { it.getOrNull(col)?.length ?: 0 } ?: 0
-            val charLen = maxOf(hLen, maxRowLen)
-            1.0f + (charLen.coerceIn(0, 40) / 20.0f)
-        }
-    }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val isCompact = maxWidth < 560.dp && numCols > 2
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, theme.colors.border, RoundedCornerShape(8.dp))
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Header Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(theme.colors.surfaceVariant)
-                    .padding(vertical = 10.dp, horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+        if (isCompact) {
+            // Adaptive Compact Card Stack for Mobile
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                for (i in 0 until numCols) {
-                    val headerText = headers.getOrNull(i) ?: ""
-                    val weight = columnWeights.getOrElse(i) { 1.0f }
-                    val alignment = alignments.getOrNull(i) ?: MarkdownTag.TableAlignment.Left
-                    val textAlign = when (alignment) {
-                        MarkdownTag.TableAlignment.Center -> TextAlign.Center
-                        MarkdownTag.TableAlignment.Right -> TextAlign.End
-                        else -> TextAlign.Start
-                    }
+                rows.forEach { row ->
+                    OutlinedCard(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.outlinedCardColors(
+                            containerColor = theme.colors.surfaceVariant.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            // Primary Identifier Header
+                            if (row.isNotEmpty() && headers.isNotEmpty()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = theme.colors.primary.copy(alpha = 0.12f)
+                                    ) {
+                                        MarkdownTextView(
+                                            text = headers.first().uppercase(),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            color = theme.colors.primary,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    MarkdownTextView(
+                                        text = row.first(),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = theme.colors.onSurface
+                                    )
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    color = theme.colors.border.copy(alpha = 0.5f)
+                                )
+                            }
 
-                    MarkdownTextView(
-                        text = headerText,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        textAlign = textAlign,
-                        modifier = Modifier
-                            .weight(weight, fill = true)
-                            .padding(horizontal = 6.dp)
-                    )
+                            // Key-Value data fields
+                            for (col in 1 until numCols) {
+                                val header = headers.getOrNull(col) ?: ""
+                                val cellText = row.getOrNull(col) ?: "—"
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    MarkdownTextView(
+                                        text = header.uppercase(),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = theme.colors.onSurfaceSecondary
+                                    )
+                                    MarkdownTextView(
+                                        text = cellText,
+                                        fontSize = 13.sp,
+                                        color = theme.colors.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Traditional Multi-Column Table View
+            val columnWeights = remember(headers, rows, numCols) {
+                (0 until numCols).map { col ->
+                    val hLen = headers.getOrNull(col)?.length ?: 0
+                    val maxRowLen = rows.maxOfOrNull { it.getOrNull(col)?.length ?: 0 } ?: 0
+                    val charLen = maxOf(hLen, maxRowLen)
+                    1.0f + (charLen.coerceIn(0, 40) / 20.0f)
                 }
             }
 
-            HorizontalDivider(color = theme.colors.border, thickness = 1.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(1.dp, theme.colors.border, RoundedCornerShape(8.dp))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Header Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(theme.colors.surfaceVariant)
+                            .padding(vertical = 10.dp, horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        for (i in 0 until numCols) {
+                            val headerText = headers.getOrNull(i) ?: ""
+                            val weight = columnWeights.getOrElse(i) { 1.0f }
+                            val alignment = alignments.getOrNull(i) ?: MarkdownTag.TableAlignment.Left
+                            val textAlign = when (alignment) {
+                                MarkdownTag.TableAlignment.Center -> TextAlign.Center
+                                MarkdownTag.TableAlignment.Right -> TextAlign.End
+                                else -> TextAlign.Start
+                            }
 
-            // Data Rows
-            rows.forEachIndexed { rowIndex, row ->
-                val bg = if (rowIndex % 2 == 1) theme.colors.surfaceVariant.copy(alpha = 0.45f) else theme.colors.surface
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(bg)
-                        .padding(vertical = 9.dp, horizontal = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (colIndex in 0 until numCols) {
-                        val cellText = row.getOrNull(colIndex) ?: ""
-                        val weight = columnWeights.getOrElse(colIndex) { 1.0f }
-                        val alignment = alignments.getOrNull(colIndex) ?: MarkdownTag.TableAlignment.Left
-                        val textAlign = when (alignment) {
-                            MarkdownTag.TableAlignment.Center -> TextAlign.Center
-                            MarkdownTag.TableAlignment.Right -> TextAlign.End
-                            else -> TextAlign.Start
+                            MarkdownTextView(
+                                text = headerText,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                textAlign = textAlign,
+                                modifier = Modifier
+                                    .weight(weight, fill = true)
+                                    .padding(horizontal = 4.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = theme.colors.border, thickness = 1.dp)
+
+                    // Data Rows
+                    rows.forEachIndexed { rowIndex, row ->
+                        val bg = if (rowIndex % 2 == 1) theme.colors.surfaceVariant.copy(alpha = 0.45f) else theme.colors.surface
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(bg)
+                                .padding(vertical = 9.dp, horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (colIndex in 0 until numCols) {
+                                val cellText = row.getOrNull(colIndex) ?: ""
+                                val weight = columnWeights.getOrElse(colIndex) { 1.0f }
+                                val alignment = alignments.getOrNull(colIndex) ?: MarkdownTag.TableAlignment.Left
+                                val textAlign = when (alignment) {
+                                    MarkdownTag.TableAlignment.Center -> TextAlign.Center
+                                    MarkdownTag.TableAlignment.Right -> TextAlign.End
+                                    else -> TextAlign.Start
+                                }
+
+                                MarkdownTextView(
+                                    text = cellText,
+                                    fontSize = 13.sp,
+                                    textAlign = textAlign,
+                                    modifier = Modifier
+                                        .weight(weight, fill = true)
+                                        .padding(horizontal = 4.dp)
+                                )
+                            }
                         }
 
-                        MarkdownTextView(
-                            text = cellText,
-                            fontSize = 13.sp,
-                            textAlign = textAlign,
-                            modifier = Modifier
-                                .weight(weight, fill = true)
-                                .padding(horizontal = 6.dp)
-                        )
+                        if (rowIndex < rows.size - 1) {
+                            HorizontalDivider(color = theme.colors.border.copy(alpha = 0.5f), thickness = 0.5.dp)
+                        }
                     }
-                }
-
-                if (rowIndex < rows.size - 1) {
-                    HorizontalDivider(color = theme.colors.border.copy(alpha = 0.5f), thickness = 0.5.dp)
                 }
             }
         }
