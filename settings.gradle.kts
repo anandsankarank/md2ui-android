@@ -18,4 +18,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "md2ui-android"
 include(":amarkdownui")
-include(":sample")
