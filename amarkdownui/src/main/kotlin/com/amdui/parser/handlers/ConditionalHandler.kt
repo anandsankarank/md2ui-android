@@ -89,7 +89,6 @@ class ConditionalHandler : MarkdownLineHandler, MarkdownFinalizableHandler, Mark
         return lower.startsWith("after:") ||
                lower.startsWith("transition:") ||
                lower.startsWith("announce:") ||
-               lower.startsWith("accessibility:") ||
                trimmed == "---"
     }
 
@@ -260,7 +259,7 @@ class ConditionalHandler : MarkdownLineHandler, MarkdownFinalizableHandler, Mark
                 return
             }
 
-            if (lower.startsWith("announce:") || lower.startsWith("accessibility:")) {
+            if (lower.startsWith("announce:")) {
                 val colonIdx = trimmed.indexOf(':')
                 val text = trimmed.substring(colonIdx + 1).trim().trim('"', '\'')
                 item.phase = phase.copy(announcement = text)
@@ -322,7 +321,7 @@ class ConditionalHandler : MarkdownLineHandler, MarkdownFinalizableHandler, Mark
         val items = text.split(',').map { it.trim() }
         for (part in items) {
             val lower = part.lowercase()
-            if (lower.startsWith("announce:") || lower.startsWith("accessibility:")) {
+            if (lower.startsWith("announce:")) {
                 val colonIdx = part.indexOf(':')
                 announcement = part.substring(colonIdx + 1).trim().trim('"', '\'')
             } else {
