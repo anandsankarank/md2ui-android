@@ -48,6 +48,24 @@ import com.amdui.entity.MarkdownMedia
 import com.amdui.entity.MarkdownMediaKind
 import com.amdui.style.LocalMarkdownTheme
 
+private fun isSafeMediaUrl(url: String): Boolean {
+    val lower = url.trim().lowercase()
+    return (lower.startsWith("https://") || lower.startsWith("http://")) &&
+           !lower.startsWith("javascript:") &&
+           !lower.startsWith("vbscript:") &&
+           !lower.startsWith("data:") &&
+           !lower.startsWith("file:")
+}
+
+private fun escapeHtmlAttribute(str: String): String {
+    return str
+        .replace("&", "&amp;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+}
+
 /**
  * Rich media view for videos, audio tracks, and web/video embeds (ADR 012).
  */
@@ -112,7 +130,7 @@ private fun MarkdownVideoPlayer(
                 }
             )
         } else {
-            if (!media.posterUrl.isNullOrEmpty()) {
+            if (!media.posterUrl.isNullOrEmpty() && isSafeMediaUrl(media.posterUrl)) {
                 AsyncImage(
                     model = media.posterUrl,
                     contentDescription = media.title,
@@ -148,7 +166,9 @@ private fun MarkdownEmbedPlayer(
     media: MarkdownMedia,
     modifier: Modifier = Modifier
 ) {
-    val embedUrl = media.resolvedEmbedUrl ?: media.url
+    val rawUrl = media.resolvedEmbedUrl ?: media.url
+    val isSafe = isSafeMediaUrl(rawUrl)
+    val safeEmbedUrl = if (isSafe) escapeHtmlAttribute(rawUrl) else "about:blank"
     val ratio = (media.aspectRatio ?: (16.0 / 9.0)).toFloat()
     val shape = RoundedCornerShape(12.dp)
     val theme = LocalMarkdownTheme.current
@@ -189,7 +209,7 @@ private fun MarkdownEmbedPlayer(
                     </style>
                     </head>
                     <body>
-                    <iframe src="$embedUrl" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+                    <iframe src="$safeEmbedUrl" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
                     </body>
                     </html>
                     """.trimIndent()
@@ -272,7 +292,7 @@ private fun MarkdownAudioPlayer(
                     .background(theme.colors.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center
             ) {
-                if (!media.posterUrl.isNullOrEmpty()) {
+                if (!media.posterUrl.isNullOrEmpty() && isSafeMediaUrl(media.posterUrl)) {
                     AsyncImage(
                         model = media.posterUrl,
                         contentDescription = null,
