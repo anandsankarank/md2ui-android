@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,11 +18,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amdui.entity.MarkdownTag
 import com.amdui.style.LocalMarkdownTheme
 import com.amdui.style.MarkdownTheme
+
+/**
+ * CompositionLocal to configure the minimum single-line character count threshold
+ * for a table column to qualify for horizontal layout without wrapping (default: 10f).
+ */
+val LocalMarkdownTableMinChars = compositionLocalOf { 10f }
+
+/**
+ * CompositionLocal to configure horizontal cell padding for table cells (default: 8.dp).
+ */
+val LocalMarkdownTableCellPadding = compositionLocalOf { 8.dp }
 
 /**
  * Modifier that decorates an adaptive card container for compact mobile viewports.
@@ -108,6 +121,8 @@ fun MarkdownTableView(
 ) {
     val theme = LocalMarkdownTheme.current
     val density = LocalDensity.current
+    val minChars = LocalMarkdownTableMinChars.current
+    val hPadding = LocalMarkdownTableCellPadding.current
     val numCols = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
     if (numCols == 0) return
 
@@ -128,10 +143,10 @@ fun MarkdownTableView(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val containerWidthPx = with(density) { maxWidth.toPx() }
-        val cellPaddingPx = with(density) { 20.dp.toPx() }
+        val cellPaddingPx = with(density) { (hPadding * 2).toPx() }
 
-        // Feasibility: Check if ANY column has fewer than 10 single-line characters without wrapping
-        val isFeasible = remember(containerWidthPx, columnWeights, charWidthPx) {
+        // Feasibility: Check if ANY column has fewer than minChars single-line characters without wrapping
+        val isFeasible = remember(containerWidthPx, columnWeights, charWidthPx, minChars, cellPaddingPx) {
             if (containerWidthPx <= 0f || columnWeights.isEmpty()) {
                 true
             } else {
@@ -139,7 +154,7 @@ fun MarkdownTableView(
                     val allocatedColWidth = containerWidthPx * weight
                     val usableWidth = allocatedColWidth - cellPaddingPx
                     val visibleChars = usableWidth / charWidthPx
-                    visibleChars >= 10f
+                    visibleChars >= minChars
                 }
             }
         }

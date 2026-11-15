@@ -166,12 +166,18 @@ class MarkdownAdaptiveLayoutTest {
         assertTrue(weights[1] > weights[0])
         assertTrue(weights[1] > weights[2])
 
-        // Feasibility check with 10-character single-line threshold:
-        fun isFeasible(containerWidthPx: Float, colWeights: List<Float>, charWidthPx: Float, paddingPx: Float): Boolean {
+        // Feasibility check with configurable single-line threshold and padding:
+        fun isFeasible(
+            containerWidthPx: Float,
+            colWeights: List<Float>,
+            charWidthPx: Float,
+            paddingPx: Float,
+            minChars: Float = 10f
+        ): Boolean {
             return colWeights.all { w ->
                 val allocated = containerWidthPx * w
                 val usable = allocated - paddingPx
-                (usable / charWidthPx) >= 10f
+                (usable / charWidthPx) >= minChars
             }
         }
 
@@ -188,6 +194,10 @@ class MarkdownAdaptiveLayoutTest {
 
         // Dynamic Type scaling: under large accessibility text (char width 13px), 520px becomes infeasible
         assertFalse(isFeasible(520f, weights, 13f, paddingPx))
+
+        // Option 3: With mobile-optimized cell padding (14px instead of 20px) on mobile 380px:
+        // Usable = 92.34 - 14 = 78.34 -> 78.34 / 8.0 = 9.8 chars -> with minChars configured to 8f -> TRUE!
+        assertTrue(isFeasible(380f, weights, charWidthNormal, 14f, minChars = 8f))
     }
 }
 
