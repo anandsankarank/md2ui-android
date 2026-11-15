@@ -62,8 +62,9 @@ fun Modifier.markdownAdaptiveTableBadge(
     .padding(horizontal = 6.dp, vertical = 2.dp)
 
 /**
- * Calculates statistical Mode length for each column and derives proportional weights.
- * Applies binning with bucket size 4 and minimum character safety floor.
+ * Calculates statistical 70th-percentile (P70) length for each column and derives proportional weights.
+ * Applies a prose wrapping damping curve for columns exceeding 40 characters so multi-line prose
+ * wraps naturally without starving adjacent columns.
  */
 fun calculateAdaptiveColumnWeights(
     headers: List<String>,
@@ -71,35 +72,43 @@ fun calculateAdaptiveColumnWeights(
     numCols: Int
 ): List<Float> {
     if (numCols <= 0) return emptyList()
-    val binSize = 4
     val minCharFloor = 8f
+    val proseWrapCap = 40f
 
-    val columnModes = (0 until numCols).map { c ->
+    val columnMetrics = (0 until numCols).map { c ->
         val headerText = headers.getOrNull(c)?.trim() ?: ""
         val headerLen = headerText.length.toFloat()
 
-        val bins = mutableMapOf<Int, Int>()
+        val lengths = mutableListOf<Float>()
         for (row in rows) {
             val cellText = row.getOrNull(c)?.trim() ?: ""
-            val bin = (cellText.length / binSize) * binSize
-            bins[bin] = (bins[bin] ?: 0) + 1
-        }
-
-        var maxCount = 0
-        var modeVal = headerLen
-        for ((bin, count) in bins) {
-            if (count > maxCount) {
-                maxCount = count
-                modeVal = bin.toFloat() + (binSize.toFloat() / 2f)
+            if (cellText.isNotEmpty()) {
+                lengths.add(cellText.length.toFloat())
             }
         }
 
-        maxOf(headerLen, modeVal, minCharFloor)
+        // Calculate 70th Percentile (P70)
+        var p70 = headerLen
+        if (lengths.isNotEmpty()) {
+            lengths.sort()
+            val p70Index = minOf((lengths.size * 0.70).toInt(), lengths.size - 1)
+            p70 = lengths[p70Index]
+        }
+
+        var effectiveMetric = maxOf(headerLen, p70, minCharFloor)
+
+        // Prose wrapping damping: long sentences wrap across multiple lines in a table,
+        // so compress metrics beyond proseWrapCap to avoid starving other columns.
+        if (effectiveMetric > proseWrapCap) {
+            effectiveMetric = proseWrapCap + (kotlin.math.sqrt((effectiveMetric - proseWrapCap).toDouble()).toFloat() * 2f)
+        }
+
+        effectiveMetric
     }
 
-    val total = columnModes.sum()
+    val total = columnMetrics.sum()
     return if (total > 0f) {
-        columnModes.map { it / total }
+        columnMetrics.map { it / total }
     } else {
         List(numCols) { 1f / numCols }
     }
