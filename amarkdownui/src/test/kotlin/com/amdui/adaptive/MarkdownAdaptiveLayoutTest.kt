@@ -142,5 +142,53 @@ class MarkdownAdaptiveLayoutTest {
         val autoCols = computeColumns(columns = null, fontScale = 1.0f, containerDp = 800, minCellWidthDp = 140, spacingDp = 16)
         assertEquals(5, autoCols)
     }
+
+    // MARK: - Adaptive Table Mode Weights & 10-Character Feasibility
+
+    @Test
+    fun testAdaptiveTableModeWeightsAndFeasibility() {
+        val headers = listOf("Screen", "Native Code (iOS + Android + Web)", "Shared .MDUI Code")
+        val rows = listOf(
+            listOf("1. Login Screen", "~360 lines (3 codebases)", "25 lines (1 file)"),
+            listOf("2. User Profile", "~280 lines (3 codebases)", "22 lines (1 file)"),
+            listOf("3. Settings Dashboard", "~420 lines (3 codebases)", "30 lines (1 file)"),
+            listOf("4. Checkout", "~340 lines (3 codebases)", "24 lines (1 file)")
+        )
+
+        val weights = com.amdui.ui.calculateAdaptiveColumnWeights(headers, rows, 3)
+        assertEquals(3, weights.size)
+
+        // Sum of normalized weights should equal 1.0
+        val sumWeights = weights.sum()
+        assertTrue(kotlin.math.abs(sumWeights - 1.0f) < 0.001f)
+
+        // Column 1 has the largest content and should have the highest weight
+        assertTrue(weights[1] > weights[0])
+        assertTrue(weights[1] > weights[2])
+
+        // Feasibility check with 10-character single-line threshold:
+        fun isFeasible(containerWidthPx: Float, colWeights: List<Float>, charWidthPx: Float, paddingPx: Float): Boolean {
+            return colWeights.all { w ->
+                val allocated = containerWidthPx * w
+                val usable = allocated - paddingPx
+                (usable / charWidthPx) >= 10f
+            }
+        }
+
+        val paddingPx = 20f
+        val charWidthNormal = 8f
+
+        // On mobile 380px:
+        // Col 2 allocated ~92px, usable ~72px, chars ~9.0 < 10 -> MUST BE FALSE (vertical card stack)
+        assertFalse(isFeasible(380f, weights, charWidthNormal, paddingPx))
+
+        // On tablet / desktop 800px:
+        // Col 2 allocated ~194px, usable ~174px, chars ~21.7 >= 10 -> MUST BE TRUE (horizontal table)
+        assertTrue(isFeasible(800f, weights, charWidthNormal, paddingPx))
+
+        // Dynamic Type scaling: under large accessibility text (char width 13px), 520px becomes infeasible
+        assertFalse(isFeasible(520f, weights, 13f, paddingPx))
+    }
 }
+
 

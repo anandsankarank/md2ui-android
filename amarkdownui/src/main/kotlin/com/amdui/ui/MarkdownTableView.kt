@@ -11,9 +11,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amdui.entity.MarkdownTag
@@ -46,9 +49,55 @@ fun Modifier.markdownAdaptiveTableBadge(
     .padding(horizontal = 6.dp, vertical = 2.dp)
 
 /**
+ * Calculates statistical Mode length for each column and derives proportional weights.
+ * Applies binning with bucket size 4 and minimum character safety floor.
+ */
+fun calculateAdaptiveColumnWeights(
+    headers: List<String>,
+    rows: List<List<String>>,
+    numCols: Int
+): List<Float> {
+    if (numCols <= 0) return emptyList()
+    val binSize = 4
+    val minCharFloor = 8f
+
+    val columnModes = (0 until numCols).map { c ->
+        val headerText = headers.getOrNull(c)?.trim() ?: ""
+        val headerLen = headerText.length.toFloat()
+
+        val bins = mutableMapOf<Int, Int>()
+        for (row in rows) {
+            val cellText = row.getOrNull(c)?.trim() ?: ""
+            val bin = (cellText.length / binSize) * binSize
+            bins[bin] = (bins[bin] ?: 0) + 1
+        }
+
+        var maxCount = 0
+        var modeVal = headerLen
+        for ((bin, count) in bins) {
+            if (count > maxCount) {
+                maxCount = count
+                modeVal = bin.toFloat() + (binSize.toFloat() / 2f)
+            }
+        }
+
+        maxOf(headerLen, modeVal, minCharFloor)
+    }
+
+    val total = columnModes.sum()
+    return if (total > 0f) {
+        columnModes.map { it / total }
+    } else {
+        List(numCols) { 1f / numCols }
+    }
+}
+
+/**
  * Native Adaptive Table Composable (ADR 015):
- * Automatically switches between a multi-column TableView on wide viewports
- * and a vertical Card stack on compact mobile screens.
+ * Automatically evaluates whether every column can display at least 10 characters
+ * on a single line under its Dynamic Type weighted allocation.
+ * If yes -> displays multi-column TableView with mode-weighted columns.
+ * If no  -> reflows to vertical Card stack for compact readability.
  */
 @Composable
 fun MarkdownTableView(
@@ -58,11 +107,44 @@ fun MarkdownTableView(
     modifier: Modifier = Modifier
 ) {
     val theme = LocalMarkdownTheme.current
+    val density = LocalDensity.current
     val numCols = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
     if (numCols == 0) return
 
+    val columnWeights = remember(headers, rows, numCols) {
+        calculateAdaptiveColumnWeights(headers, rows, numCols)
+    }
+
+    // Dynamic Type measurement: measure pixel width of '0' under the current body font scale
+    val textMeasurer = rememberTextMeasurer()
+    val charWidthPx = remember(density) {
+        try {
+            val layout = textMeasurer.measure("0", style = TextStyle(fontSize = 13.sp))
+            maxOf(layout.size.width.toFloat(), with(density) { 7.5.dp.toPx() })
+        } catch (_: Exception) {
+            with(density) { 8.dp.toPx() }
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val isCompact = maxWidth < 560.dp && numCols > 2
+        val containerWidthPx = with(density) { maxWidth.toPx() }
+        val cellPaddingPx = with(density) { 20.dp.toPx() }
+
+        // Feasibility: Check if ANY column has fewer than 10 single-line characters without wrapping
+        val isFeasible = remember(containerWidthPx, columnWeights, charWidthPx) {
+            if (containerWidthPx <= 0f || columnWeights.isEmpty()) {
+                true
+            } else {
+                columnWeights.all { weight ->
+                    val allocatedColWidth = containerWidthPx * weight
+                    val usableWidth = allocatedColWidth - cellPaddingPx
+                    val visibleChars = usableWidth / charWidthPx
+                    visibleChars >= 10f
+                }
+            }
+        }
+
+        val isCompact = !isFeasible
 
         if (isCompact) {
             // Adaptive Compact Card Stack for Mobile
@@ -135,16 +217,7 @@ fun MarkdownTableView(
                 }
             }
         } else {
-            // Traditional Multi-Column Table View
-            val columnWeights = remember(headers, rows, numCols) {
-                (0 until numCols).map { col ->
-                    val hLen = headers.getOrNull(col)?.length ?: 0
-                    val maxRowLen = rows.maxOfOrNull { it.getOrNull(col)?.length ?: 0 } ?: 0
-                    val charLen = maxOf(hLen, maxRowLen)
-                    1.0f + (charLen.coerceIn(0, 40) / 20.0f)
-                }
-            }
-
+            // Traditional Multi-Column Table View with Mode-Weighted Proportions
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
