@@ -327,7 +327,18 @@ fun executeActionTrigger(
 
     return when (trigger) {
         is MarkdownAction.Trigger.Composite -> {
-            for (sub in trigger.triggers) {
+            val stateTriggers = trigger.triggers.filter {
+                it is MarkdownAction.Trigger.Set || it is MarkdownAction.Trigger.Toggle ||
+                it is MarkdownAction.Trigger.Clear || it is MarkdownAction.Trigger.InsertItem ||
+                it is MarkdownAction.Trigger.RemoveItem
+            }
+            val otherTriggers = trigger.triggers.filter { it !in stateTriggers }
+            for (sub in stateTriggers) {
+                if (!executeActionTrigger(sub, state, documentInputs, documentRules, inputErrors, blocks)) {
+                    return false
+                }
+            }
+            for (sub in otherTriggers) {
                 if (!executeActionTrigger(sub, state, documentInputs, documentRules, inputErrors, blocks)) {
                     return false
                 }
@@ -359,7 +370,14 @@ fun executeActionTrigger(
             true
         }
         is MarkdownAction.Trigger.Set -> {
-            val rawVal = trigger.value.trim()
+            var rawVal = trigger.value.trim()
+            if ((rawVal.startsWith("\"") && rawVal.endsWith("\"") && rawVal.length >= 2) ||
+                (rawVal.startsWith("'") && rawVal.endsWith("'") && rawVal.length >= 2)) {
+                rawVal = rawVal.substring(1, rawVal.length - 1)
+            }
+            if (rawVal.contains("{{") || rawVal.contains("\${")) {
+                rawVal = com.amdui.parser.InlineMarkdownParser.resolveInterpolation(rawVal, state)
+            }
             if (trigger.key.contains('[') && trigger.key.contains(']')) {
                 com.amdui.parser.MarkdownArrayActionEngine.updatePath(trigger.key, rawVal, false, state)
             } else if ((rawVal.startsWith("[") && rawVal.endsWith("]")) || (rawVal.startsWith("{") && rawVal.endsWith("}"))) {
