@@ -1,0 +1,177 @@
+
+# Family Album Collection
+
+    @members([
+      {"id": "filterJohn", "name": "John"},
+      {"id": "filterJane", "name": "Jane"},
+      {"id": "filterAlex", "name": "Alex"},
+      {"id": "filterSam", "name": "Sam"}
+    ])
+
+    ::: card
+    ::: flow
+
+    !!! allAction
+    trigger: set:albumFilter=filterJohn,filterJane,filterAlex,filterSam
+    style: secondary
+    ---
+    **All**
+    !!!
+
+    ~~~ members as member
+    ??? {{member.id}}
+    typeOf: selections
+    group: albumFilter
+    style: card
+    ---
+    **{{member.name}}**
+    ???
+    ~~~
+    :::
+    :::
+
+    @albums([
+  {
+    "title": "Abbey Road",
+    "desc": "Classic 1969 rock album.",
+    "lovedBy": ["filterJohn", "filterJane"],
+    "lock": 1
+  },
+  {
+    "title": "Dark Side of the Moon",
+    "desc": "Psychedelic rock masterpiece.",
+    "lovedBy": ["filterAlex", "filterSam"],
+    "lock": 2
+  },
+  {
+    "title": "Rumours",
+    "desc": "Emotional 1977 pop-rock.",
+    "lovedBy": ["filterJohn", "filterSam"],
+    "lock": 3
+  },
+  {
+    "title": "Thriller",
+    "desc": "The best-selling album ever.",
+    "lovedBy": ["filterJane", "filterAlex"],
+    "lock": 4
+  },
+  {
+    "title": "Back in Black",
+    "desc": "Hard rock anthem collection.",
+    "lovedBy": ["filterJohn", "filterJane", "filterAlex", "filterSam"],
+    "lock": 5
+  },
+  {
+    "title": "Nevermind",
+    "desc": "Grunge defining record of the 90s.",
+    "lovedBy": ["filterJohn"],
+    "lock": 6
+  },
+  {
+    "title": "1989",
+    "desc": "Modern pop perfection.",
+    "lovedBy": ["filterJane"],
+    "lock": 7
+  },
+  {
+    "title": "The Blueprint",
+    "desc": "Classic 2001 hip-hop release.",
+    "lovedBy": ["filterAlex"],
+    "lock": 8
+  },
+  {
+    "title": "Kind of Blue",
+    "desc": "Timeless jazz instrumental.",
+    "lovedBy": ["filterSam"],
+    "lock": 9
+  },
+  {
+    "title": "Purple Rain",
+    "desc": "Incredible blend of pop and rock.",
+    "lovedBy": ["filterJohn", "filterJane", "filterAlex"],
+    "lock": 10
+  },
+  {
+    "title": "To Pimp a Butterfly",
+    "desc": "Complex, jazz-infused rap album.",
+    "lovedBy": ["filterJane", "filterAlex", "filterSam"],
+    "lock": 11
+  },
+  {
+    "title": "Led Zeppelin IV",
+    "desc": "Blues-rock and folk mix.",
+    "lovedBy": ["filterJohn", "filterAlex", "filterSam"],
+    "lock": 12
+  },
+  {
+    "title": "Born to Run",
+    "desc": "Heartland rock epic.",
+    "lovedBy": ["filterJohn", "filterJane", "filterSam"],
+    "lock": 13
+  },
+  {
+    "title": "London Calling",
+    "desc": "Post-punk eclectic mix.",
+    "lovedBy": ["filterJohn", "filterAlex"],
+    "lock": 14
+  },
+  {
+    "title": "Pet Sounds",
+    "desc": "Intricate vocal harmonies.",
+    "lovedBy": ["filterJane", "filterSam"],
+    "lock": 15
+  },
+  {
+    "title": "The Joshua Tree",
+    "desc": "Atmospheric rock hits.",
+    "lovedBy": ["filterJohn", "filterJane"],
+    "lock": 16
+  },
+  {
+    "title": "OK Computer",
+    "desc": "Alt-rock exploring technology.",
+    "lovedBy": ["filterAlex", "filterSam"],
+    "lock": 17
+  },
+  {
+    "title": "Graceland",
+    "desc": "World music influenced pop.",
+    "lovedBy": ["filterJohn", "filterJane", "filterAlex", "filterSam"],
+    "lock": 18
+  },
+  {
+    "title": "Achtung Baby",
+    "desc": "Industrial-tinged rock reinvented.",
+    "lovedBy": ["filterJohn", "filterSam"],
+    "lock": 19
+  },
+  {
+    "title": "Automatic for the People",
+    "desc": "Melancholic acoustic alternative.",
+    "lovedBy": ["filterJane", "filterAlex"],
+    "lock": 20
+  }
+    ])
+
+    ||| albumFilter
+    ::: grid
+
+    ~~~ albums as album
+    ||| albumFilter={{album.lovedBy}}
+    ::: card
+    bg-image: https://picsum.photos/seed/{{album.lock}}/400/400
+    ### {{album.title}}
+    {{album.desc}}
+    :::
+    |||
+    ~~~
+
+    :::
+    else:
+    ::: neutralCard
+    ### No Albums Selected
+    Select at least one family member above to view their favorite albums.
+    :::
+    |||
+
+    @albumFilter([filterJohn, filterJane, filterAlex, filterSam])

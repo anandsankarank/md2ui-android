@@ -1,0 +1,52 @@
+@feedFilter("all")
+@timeframe("1W")
+
+# 🏛️ Apex Global Capital · Social Feed
+*Institutional syndicate intelligence with real-time portfolio social feeds.*
+
+::: row
+??? feedFilter
+typeOf: segmented
+options: ["all", "equities", "credit", "macro"]
+label: Feed Channel
+???
+
+??? timeframe
+typeOf: segmented
+options: ["1D", "1W", "1M", "YTD"]
+label: Range
+???
+:::
+
+::: row
+::: card
+### 📈 AUM NAV Performance
+Total Syndicate Assets: **$1,428,950,200.00**
+
+Weekly Yield: **+3.42%** {+3.42%} · Benchmark: **+1.18%**
+:::
+
+::: card
+### ⚡ Syndicate Order Flow
+P99 Settlement Latency: **18.4 ms**
+
+Execution Ratio: **99.98%** {+0.04%} · Cleared Volume: **$42.8M**
+:::
+:::
+
+::: card
+### 📊 Social Syndicate Feed · Blue Horizon Fund
+
+::: callout type="info"
+**Lead Partner Note**: Sovereign treasury rebalancing completed at **08:30 UTC**. Increasing allocation to dual-currency inflation notes.
+:::
+
+| Asset Symbol | Allocation | Entry Price | Realized Return | Alpha PnL |
+| :--- | :--- | :--- | :--- | :--- |
+| **$NVDA** | `24.5%` | `$118.40` | `+18.92%` | `+$4,210,000` |
+| **$MSFT** | `18.2%` | `$425.80` | `+6.45%` | `+$1,850,000` |
+| **$ASML** | `14.0%` | `$890.15` | `+12.10%` | `+$2,140,000` |
+| **$TSM** | `12.8%` | `$164.20` | `+9.84%` | `+$1,620,000` |
+
+[Rebalance Portfolio](action:rebalancePortfolio){primary} [Download Audit Sheet](action:downloadAudit){secondary}
+:::

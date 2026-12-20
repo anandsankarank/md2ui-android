@@ -1,0 +1,127 @@
+::: hero
+bg-image: https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=1200&q=80
+# CloudPulse Analytics
+Real-time telemetry, executive KPI indicators, and rapid single-line operational action controls.
+
+[Live Metrics](event:liveMetrics){secondary} ... [Export Executive Brief](event:exportBrief){primary}
+:::
+
+===
+
+### Executive Growth & Revenue Indicators
+
+::: grid
+::: card
+### $148,290 {+14.2%}
+**Monthly Recurring Revenue**
++$18.4k vs. previous 30 days
+:::
+
+::: card
+### 18,420 {+8.5%}
+**Active Subscriptions**
++1,440 net new this month
+:::
+
+::: card
+### 0.94% {-0.42% good}
+**Customer Churn Rate**
+All-time lowest churn level
+:::
+
+::: card
+### $94.50 {+6.2%}
+**Average Revenue Per Seat**
+Enterprise expansion active
+:::
+:::
+
+===
+
+### System Reliability & Latency SLAs
+
+::: grid
+::: card
+### 99.99% {neutral}
+**Core API Availability**
+30-day global uptime SLA
+:::
+
+::: card
+### 34ms {-18ms good period:"vs 30d baseline"}
+**P99 Global Latency**
+Edge cache acceleration active
+:::
+
+::: card
+### 0.02% {+0.01% bad}
+**5xx Error Rate**
+Elevated traffic in us-east-1
+:::
+
+::: card
+### 4,280 req/s {+840}
+**Ingress Throughput**
+Peak volume during sync event
+:::
+:::
+
+===
+
+### Single-Line Operational Action Bars
+
+MarkdownUI short-form syntax combines actions, alignments, and container layouts on a single line without multi-line container markup.
+
+#### 1. Split Button Bar (`...` Space-Between)
+
+::: card
+### Scheduled Cluster Maintenance
+Database vacuum and cross-region replica synchronization scheduled for **02:00 UTC**.
+
+---
+
+[Reschedule Window](event:reschedule){ghost} ... [Approve Maintenance](event:approve){primary}
+:::
+
+#### 2. Centered Confirmation Dialog (`... [Action] [Action] ...`)
+
+::: card
+### Diagnostic Health Check
+Verifies end-to-end TLS handshakes, Redis cluster node state, and multi-cloud egress routes.
+
+... [Run Diagnostics](event:diagnostics){secondary} [View Network Logs](event:viewLogs){ghost} ...
+:::
+
+#### 3. Equal-Width 50/50 Flex-Grow (`=`)
+
+::: card
+### Worker Node Auto-Scaling
+Dynamic cluster capacity allocation across high-compute availability zones.
+
+[Drain Secondary Pool](event:drainPool){secondary} = [Scale Up +8 Nodes](event:scaleUp){primary}
+:::
+
+#### 4. Destructive Action with Shorthand Confirmation
+
+::: card
+### Snapshot Storage & Cold Tiering
+Archive cold-tier snapshot data to long-term Glacier vault.
+
+[Download Metadata](event:downloadMeta){ghost} ... [Purge Staging Snapshots](event:purgeSnapshots){destructive confirm:"Are you sure you want to permanently purge staging snapshots? This cannot be undone."}
+:::
+
+===
+
+### Rapid Incident Dispatch Form
+
+Single-line form declarations with integrated button bar:
+
+::: card
+??? incidentTitle "Incident Headline"
+??? incidentCluster "Target Cluster (us-east-1, eu-west-1, ap-southeast-1)"
+??? escalationLead "On-Call Engineering Lead"
+
+---
+
+[Discard](event:discardIncident){ghost} ... [Dispatch PagerDuty Incident](event:dispatchIncident){destructive}
+:::

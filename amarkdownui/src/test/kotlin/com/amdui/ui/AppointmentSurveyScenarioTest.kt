@@ -26,15 +26,9 @@ class AppointmentSurveyScenarioTest {
     }
 
     private fun loadAppointmentSurveyMarkdown(): String {
-        val candidates = listOf(
-            File("../sample/src/main/assets/mdui/AppointmentSurvey.mdui"),
-            File("sample/src/main/assets/mdui/AppointmentSurvey.mdui"),
-            File("packages/android/sample/src/main/assets/mdui/AppointmentSurvey.mdui"),
-            File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/AppointmentSurvey.mdui")
-        )
-        val file = candidates.firstOrNull { it.exists() }
-        requireNotNull(file) { "AppointmentSurvey.mdui not found in search paths" }
-        return file.readText()
+        val resource = javaClass.classLoader?.getResource("mdui/AppointmentSurvey.mdui")
+        requireNotNull(resource) { "mdui/AppointmentSurvey.mdui not found in test resources" }
+        return resource.readText()
     }
 
     private fun findAllActions(blocks: List<MarkdownBlockType>): List<MarkdownAction> {

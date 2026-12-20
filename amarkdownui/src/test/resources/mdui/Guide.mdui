@@ -1,0 +1,285 @@
+::: hero
+bg-image: https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1200&q=80
+# A-MarkdownUI (.mdui) Specification & Guide
+A modern, extensible superset of GitHub Flavored Markdown (GFM) providing native reactive data binding, interactive forms, container layouts, and telemetry widgets across Web, iOS, and Android.
+
+::: row
+!!! quickStartBtn
+trigger: open-url: https://github.com/anandsankarank/MD2UI
+style: primary
+---
+GitHub Repository →
+!!!
+::: spacer
+:::
+{green}● Specification v1.0{}
+:::
+:::
+
+::: neutralCard
+ℹ️ **Universal Cross-Platform Architecture**
+Every `.mdui` document compiles to a unified Abstract Syntax Tree (AST) with identical visual presentation and autonomous state evaluation across **Web** (`@a-mdui/web`), **iOS** (`AMarkdownUI` SwiftUI), and **Android** (`amarkdownui` Jetpack Compose).
+:::
+
+---
+
+## 1. Typography & Inline Formatting
+
+A-MDUI natively supports full GitHub Flavored Markdown inline styling, extended with custom typography enhancements:
+
+### Heading Hierarchy
+# Heading Level 1 (`H1` / `.largeTitle`)
+## Heading Level 2 (`H2` / `.title`)
+### Heading Level 3 (`H3` / `.title2`)
+#### Heading Level 4 (`H4` / `.title3`)
+##### Heading Level 5 (`H5` / `.headline`)
+###### Heading Level 6 (`H6` / `.subheadline`)
+
+### Inline Styles & Accents
+- Standard **bold text** (`**bold**` or `__bold__`) and *italic text* (`*italic*` or `_italic_`)
+- Combined ***bold and italic*** formatting (`***bold and italic***`)
+- Strikethrough for ~~deprecated syntax~~ (`~~deprecated~~`)
+- Underline support via ++emphasized text++ (`++underlined++`)
+- Monospaced inline code spans: `let view = MarkdownView(markdown: doc)`
+- Chemical formulas and math subscripts/superscripts: H~2~O, CO~2~, and E = mc^2^
+- Status pill tokens: {green}● Operational{} · {amber}▲ High Load{} · {red}■ Incident Reported{} · {blue}★ Enterprise{}
+
+---
+
+## 2. Layout & Container Directives
+
+Directives use the three-colon fence syntax (`:::`) to create responsive, structured layouts without requiring custom HTML or CSS.
+
+### 2.1 Cards (`::: card`)
+Cards group related content into an elevated, rounded, bordered surface with theme-aware styling.
+
+::: card
+#### Standard Card Container
+Cards can contain any standard Markdown elements, code blocks, tables, and nested controls.
+- Automatic border and background tokens based on the active theme
+- Consistent padding and corner radius across platforms
+:::
+
+### 2.2 Horizontal Rows (`::: row`)
+Rows place child blocks side-by-side with automatic wrapping on narrow screens.
+
+::: row
+::: card
+**Card Column 1**
+Left column inside a horizontal row container.
+:::
+::: card
+**Card Column 2**
+Right column inside a horizontal row container.
+:::
+:::
+
+### 2.3 Autonomous Responsive Grids (`::: grid`)
+The `::: grid` directive creates an autonomous, responsive multi-column grid that automatically computes and adapts column counts based on viewport and container width (using auto-fitting minimum widths without requiring manual column counts).
+
+::: grid
+::: card
+**Metric Alpha**
+### 99.98%
+Uptime SLA
+:::
+::: card
+**Metric Beta**
+### 18.4ms
+P99 Latency
+:::
+::: card
+**Metric Gamma**
+### 1,420
+Requests / sec
+:::
+:::
+
+### 2.4 Semantic Status Cards (`::: neutralCard`, `::: positiveCard`, `::: negativeCard`)
+Semantic cards highlight critical notices, advice, warnings, or verified states with theme-aware accent borders and tints.
+
+::: neutralCard
+ℹ️ **Informational Notice**: Useful background details, documentation tips, or non-critical hints for the reader.
+:::
+
+::: positiveCard
+✅ **Success Milestone**: Positive outcome confirmation, deployment success, or verified action complete.
+:::
+
+::: negativeCard
+⚠️ **Critical Alert**: Potential configuration conflict, quota threshold warning, or breaking change ahead.
+:::
+
+---
+
+## 3. Interactive Form Controls (`???`)
+
+Forms are defined using the question-mark fence syntax (`???`). Each control binds two-way to the document's reactive state engine.
+
+::: card
+### Interactive Intake Controls
+
+??? sampleName
+typeOf: text
+type: string
+label: Full Name
+placeholder: Jane Appleseed
+required: "Full name is required."
+rule: length < 3 -> "Name must be at least 3 characters."
+???
+
+::: row
+??? sampleEmail
+typeOf: text
+type: email
+label: Work Email
+placeholder: jane@company.com
+required: "Email is required."
+???
+
+??? samplePhone
+typeOf: text
+type: phone
+label: Contact Number
+placeholder: (555) 019-2834
+format: (###) ###-####
+???
+:::
+
+::: row
+??? sampleTier: segmented "Service Plan" options:["Starter", "Professional", "Enterprise"] default:"Professional"
+??? sampleQuota: slider "Cloud Storage (GB)" min:10 max:250 step:10 default:50
+:::
+
+??? sampleAlerts
+typeOf: toggle
+label: Real-Time Alerts
+---
+Receive SMS and webhook notifications on deployment failure
+???
+:::
+
+---
+
+## 4. Reactive State & String Interpolation
+
+Variables are referenced with `{{ variableName }}` syntax. They automatically re-evaluate when user controls change.
+
+::: card
+### Live State Echo
+- **Current Subscriber**: {{sampleName|Guest:.bold,accent}}
+- **Selected Plan**: {{sampleTier|Professional:.bold}}
+- **Cloud Quota**: {{sampleQuota|50}} GB
+- **Alert Notifications**: {{sampleAlerts|Disabled}}
+:::
+
+### Inline Format Filters
+Formatters are piped using `|` notation:
+- `{{ price || currency }}` → Formats numeric value as currency (e.g. `$49.00`)
+- `{{ phone || phone }}` → Formats 10-digit number as standard phone mask `(###) ###-####`
+- `{{ title || uppercase }}` → Converts string to uppercase
+- `{{ name || capitalize }}` → Capitalizes words in the string
+- Default fallbacks: `{{ userName | Guest }}` evaluates to "Guest" when `userName` is empty.
+
+### Conditional Blocks (`if: "..."`)
+Blocks can dynamically show or hide based on boolean state expressions:
+
+::: positiveCard if:"sampleTier == 'Enterprise'"
+🌟 **Enterprise Dedicated Support Active**: Priority 24/7 SLA and custom SSO routing included.
+:::
+
+::: neutralCard if:"sampleTier != 'Enterprise'"
+💡 Upgrade to **Enterprise** for dedicated infrastructure and 99.99% uptime guarantees.
+:::
+
+---
+
+## 5. Action Buttons & Triggers (`!!!`)
+
+Interactive buttons are created with the exclamation mark syntax (`!!!`). They trigger navigation, state changes, or emit events to the host application.
+
+::: row
+!!! submitAction
+trigger: action:save_profile
+style: primary
+---
+**Save Changes**
+!!!
+
+!!! cancelAction
+trigger: action:cancel_edit
+style: secondary
+---
+Cancel
+!!!
+
+!!! deleteAction
+trigger: action:delete_entry
+style: destructive
+---
+Delete
+!!!
+:::
+
+### Trigger Syntax
+- `trigger: action:intent_name` → Dispatches an action event with current form values to host app
+- `trigger: open-url: https://...` → Opens external hyperlink
+- `trigger: set:variable=value` → Mutates internal reactive state immediately
+
+---
+
+## 6. Data Tables & Code Blocks
+
+### Formatted Data Tables
+| Platform | Technology Stack | Architecture | Live State Engine |
+| :--- | :--- | :--- | :--- |
+| **Web** | TypeScript / Custom Elements | Lit & Web Components | Zero-dependency Observable AST |
+| **iOS** | Swift 6 / SwiftUI | Native SwiftUI View Modifiers | Swift Observation & Dynamic Properties |
+| **Android** | Kotlin / Jetpack Compose | Native Composable Functions | Compose Runtime Snapshot State |
+
+### Syntax Highlighted Code Blocks
+```typescript
+import { MarkdownView } from "@a-mdui/web";
+
+// Mount autonomous A-MDUI document with reactive state
+const view = new MarkdownView({
+  markdown: documentSource,
+  values: { userTier: "Enterprise", quota: 100 }
+});
+document.getElementById("app").appendChild(view);
+```
+
+```swift
+import SwiftUI
+import AMarkdownUI
+
+struct ContentView: View {
+    @State private var mdState: [String: MarkdownVariable] = [:]
+
+    var body: some View {
+        ScrollView {
+            MarkdownView(markdown: docString, values: $mdState)
+                .markdownPadding()
+        }
+    }
+}
+```
+
+```kotlin
+import androidx.compose.runtime.Composable
+import com.amdui.ui.MarkdownView
+
+@Composable
+fun AppScreen(content: String) {
+    MarkdownView(
+        markdown = content,
+        onAction = { action -> handleIntent(action) }
+    )
+}
+```
+
+---
+
+::: positiveCard
+🎉 **Ready to Build**: Explore the **Showcase**, **Retail Checkout**, **KPI Dashboard**, and **AI Chat Studio** tabs for complete production workflows.
+:::

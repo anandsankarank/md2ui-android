@@ -145,8 +145,10 @@ class MarkdownChartTest {
 
     @Test
     fun testChartsMduiBlocks() {
-        val file = java.io.File("../sample/src/main/assets/mdui/Charts.mdui")
-        val content = file.readText()
+        val resource = requireNotNull(javaClass.classLoader?.getResource("mdui/Charts.mdui")) {
+            "mdui/Charts.mdui resource not found"
+        }
+        val content = resource.readText()
         val parser = MarkdownSAXParser()
         val accumulator = MarkdownUIAccumulator()
         parser.listener = accumulator

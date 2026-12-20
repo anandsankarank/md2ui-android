@@ -1,0 +1,117 @@
+# Examples & Case Studies
+
+Explore interactive case studies built with native MarkdownUI syntax:
+
+### Quick Navigation
+
+::: tableview
+[🛒 **Store Demo** — Broadband ordering & plan toggles](action:openExample:store){chevron}
+***
+[🛍️ **Cart & Checkout** — Retail bag, shipping & multi-step payment](action:openExample:checkout){chevron}
+***
+[🎵 **Albums & Loops** — Dynamic looped records & member filtering](action:openExample:albums){chevron}
+***
+[📊 **Executive Dashboard** — KPI delta capsules & responsive grids](action:openExample:dashboard){chevron}
+***
+[✅ **Todo Task List** — Dynamic task cards, toggles & live summary](action:openExample:todo){chevron}
+***
+[📋 **Appointment Survey** — Paginated question wizard with scoped validation](action:openExample:survey){chevron}
+***
+[🏛️ **Fintech Social** — Dual-surface institutional portfolio feeds](action:openExample:fintechSocial){chevron}
+:::
+
+===
+
+::: card
+### 🛒 Store Demo
+**Global Broadband Service Ordering**
+
+An interactive consumer checkout and hardware selection experience:
+- **Plan Selections**: Single-selection cards with radio groups
+- **Dynamic Hardware**: Roam and Marine portable hardware cards
+- **Conditional Visibility**: Direct `::: neutralCard if:"..."` container syntax
+- **Responsive Summary**: Formatted pricing and order details
+
+[Open Store Demo](action:openExample:store){primary}
+:::
+
+::: card
+### 🛍️ Cart & Checkout
+**Retail Shopping Bag & Multi-Step Payment**
+
+A real-world e-commerce bag and checkout workflow featuring the short-form syntax:
+- **Short-Form Conditionals**: `::: card if:"checkoutStep == 'cart'"` for step transitions
+- **Single-Line Inputs**: `??? shipGround: singleSelection ...` and `??? fullName: text ...`
+- **Action Links**: `[...](action:...){primary}` and inline action buttons
+- **Panels & Sheets**: `>>> returnPolicy` drawer accessible directly from markup
+- **Multi-Step Flow**: Bag review ➔ Shipping & address ➔ Card input ➔ Processing & receipt
+
+[Open Cart & Checkout](action:openExample:checkout){primary}
+:::
+
+::: card
+### 🎵 Albums & Loops
+**Record Collections & Dynamic Data Loops**
+
+Dynamic collection rendering with real-time reactive filtering:
+- **Dynamic Looping**: `~~~ albums as album` collection rendering
+- **Data Binding**: Complex JSON records with flattened array properties
+- **Reactive Filter**: Live set membership evaluation (`in [filterJane, filterAlex]`)
+- **Grid Layout**: Auto-fitting album grid with remote photo headers
+
+[Open Albums Demo](action:openExample:albums){primary}
+:::
+
+::: card
+### 📊 Executive Dashboard
+**Metrics, Delta Badges & Quick Actions**
+
+A high-density operational telemetry dashboard:
+- **Metric KPI Badges**: `### $128k {+14.2%}` trend delta pills
+- **Grid Layout**: Autonomous multi-column responsive grid (`::: grid`)
+- **Action Triggers**: Confirmation dialogs and action sheets
+- **Live Status**: Color-coded badges and inline metrics
+
+[Open Dashboard Demo](action:openExample:dashboard){primary}
+:::
+
+::: card
+### ✅ Todo Task List
+**Dynamic Task Tracking, Toggles & Live Summary**
+
+An interactive task manager demonstrating arithmetic formulas, slot additions, and state toggles:
+- **Live Summary Header**: Dynamic KPI badges for total, completed, pending tasks and completion %
+- **Task Completion**: Instant check/uncheck toggles using `action:toggle:taskNDone`
+- **Task Deletion**: Remove tasks using `action:set:taskNActive=0` with `::: column if:"taskNActive > 0"`
+- **Adding Tasks**: Dynamically activate planned tasks into the active sprint
+- **Formula Computing**: Zero-code status tracking using `@completedTasks(...)` formulas
+
+[Open Todo Task List](action:openExample:todo){primary}
+:::
+
+::: card
+### 📋 Appointment Survey
+**Paginated Question Wizard with Scoped Validation**
+
+A self-contained, embedded (non-sheet) multi-step survey card:
+- **Step Switching**: `||| switch questionIndex` swaps one question's card in place at a time
+- **Chained Validation + Advance**: `submit: q1Form(...); set: questionIndex = questionIndex + 1` blocks advancing until required fields are answered
+- **Choice-or-Free-Text**: `rule: empty(a) && empty(b) -> "..."` accepts either a list selection or a typed answer
+- **Self-Dismissing**: The close button sets a state flag that collapses the whole card — no sheet, no host code
+- **Bundled Submit**: The final step submits every answer to the host in one `submit:` event
+
+[Open Appointment Survey](action:openExample:survey){primary}
+:::
+
+::: card
+### 🏛️ Fintech Social Feed
+**Dual-Surface Institutional Portfolio Feeds**
+
+Institutional syndicate portfolio intelligence with dual-surface contrast architecture:
+- **Dual-Surface Contrast**: Pure white canvas with AA-safe elevated slate cards (`86, 106, 136` in Light Mode, `28, 39, 58` in Dark Mode)
+- **Tabular Numeric Precision**: `tabular-nums` alignment for monetary AUM, yield percentages, and alpha returns
+- **Dynamic Font Scaling**: Resilient contrast ratios preserved from 75% to 150% scaling
+- **Adaptive Execution**: Segmented channel and timeframe filtering with responsive order flow telemetry
+
+[Open Fintech Social Demo](action:openExample:fintechSocial){primary}
+:::

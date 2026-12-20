@@ -2,11 +2,21 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.compose.compiler)
+    id("maven-publish")
 }
+
+group = "com.amdui"
+version = "0.1.0-beta.1"
 
 android {
     namespace = "com.amdui"
     compileSdk = 35
+
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
 
     defaultConfig {
         minSdk = 24
@@ -68,4 +78,40 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("release") {
+                from(components["release"])
+                groupId = "com.amdui"
+                artifactId = "amarkdownui"
+                version = "0.1.0-beta.1"
+
+                pom {
+                    name.set("AMarkdownUI for Android")
+                    description.set("Jetpack Compose runtime and streaming parser for A-MarkdownUI (.amdui / .mdui).")
+                    url.set("https://github.com/anandsankarank/md2ui-android")
+                    licenses {
+                        license {
+                            name.set("MIT License")
+                            url.set("https://opensource.org/licenses/MIT")
+                        }
+                    }
+                    developers {
+                        developer {
+                            id.set("anandsankarank")
+                            name.set("Anand Sankaran")
+                        }
+                    }
+                    scm {
+                        connection.set("scm:git:git://github.com/anandsankarank/md2ui-android.git")
+                        developerConnection.set("scm:git:ssh://github.com:anandsankarank/md2ui-android.git")
+                        url.set("https://github.com/anandsankarank/md2ui-android")
+                    }
+                }
+            }
+        }
+    }
 }

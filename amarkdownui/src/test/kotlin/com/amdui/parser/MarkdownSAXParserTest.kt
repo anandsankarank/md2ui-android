@@ -69,7 +69,8 @@ class MarkdownSAXParserTest {
             it.layout == MarkdownGroup.Layout.Grid
         }
         assertNotNull("Grid group should exist", grid)
-        assertEquals("2", grid?.attributes?.get("columns"))
+        // Autonomous grid strips legacy manual column count hints
+        assertEquals(null, grid?.attributes?.get("columns"))
 
         // The grid children should contain 2 card blocks from loop expansion
         val cards = grid?.children?.filterIsInstance<MarkdownBlockType.GroupBlock>() ?: emptyList()
@@ -164,25 +165,25 @@ class MarkdownSAXParserTest {
     @Test
     fun testParseAllIOSSampleDocuments() {
         val files = listOf(
-            "../sample/src/main/assets/Guide.md",
-            "../sample/src/main/assets/mdui/AlbumSample.mdui",
-            "../sample/src/main/assets/mdui/AppointmentSurvey.mdui",
-            "../sample/src/main/assets/mdui/Charts.mdui",
-            "../sample/src/main/assets/mdui/Checkout.mdui",
-            "../sample/src/main/assets/mdui/Dashboard.mdui",
-            "../sample/src/main/assets/mdui/Examples.mdui",
-            "../sample/src/main/assets/mdui/Sample.mdui",
-            "../sample/src/main/assets/mdui/Showcase.mdui",
-            "../sample/src/main/assets/mdui/Todo.mdui"
+            "Guide.md",
+            "mdui/AlbumSample.mdui",
+            "mdui/AppointmentSurvey.mdui",
+            "mdui/Charts.mdui",
+            "mdui/Checkout.mdui",
+            "mdui/Dashboard.mdui",
+            "mdui/Examples.mdui",
+            "mdui/Sample.mdui",
+            "mdui/Showcase.mdui",
+            "mdui/Todo.mdui"
         )
 
         for (filePath in files) {
-            val file = java.io.File(filePath)
-            assertTrue("File should exist: ${file.absolutePath}", file.exists())
-            val content = file.readText()
+            val resource = javaClass.classLoader?.getResource(filePath)
+            assertNotNull("Test resource should exist: $filePath", resource)
+            val content = resource!!.readText()
             val (parser, blocks) = parseToBlocks(content)
-            assertNotNull("Parser should succeed for ${file.name}", parser)
-            assertTrue("Should produce parsed blocks for ${file.name}", blocks.isNotEmpty())
+            assertNotNull("Parser should succeed for $filePath", parser)
+            assertTrue("Should produce parsed blocks for $filePath", blocks.isNotEmpty())
         }
     }
 
@@ -242,8 +243,7 @@ class MarkdownSAXParserTest {
 
     @Test
     fun testAppointmentSurveyDetailedParsing() {
-        val file = java.io.File("../sample/src/main/assets/mdui/AppointmentSurvey.mdui")
-        val content = file.readText()
+        val content = requireNotNull(javaClass.classLoader?.getResource("mdui/AppointmentSurvey.mdui")).readText()
         val (parser, blocks) = parseToBlocks(content)
 
         assertEquals(3.0, (parser.variables["totalQuestions"] as? MarkdownVariable.NumberVal)?.value)
@@ -319,8 +319,7 @@ class MarkdownSAXParserTest {
 
     @Test
     fun testAlbumSampleBgImageParsing() {
-        val file = java.io.File("../sample/src/main/assets/mdui/AlbumSample.mdui")
-        val content = file.readText()
+        val content = requireNotNull(javaClass.classLoader?.getResource("mdui/AlbumSample.mdui")).readText()
         val (_, blocks) = parseToBlocks(content)
 
         fun findAllCards(bList: List<MarkdownBlockType>): List<MarkdownBlockType.GroupBlock> {
@@ -503,8 +502,7 @@ class MarkdownSAXParserTest {
 
     @Test
     fun testCheckoutParsing() {
-        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/Checkout.mdui")
-        val md = file.readText()
+        val md = requireNotNull(javaClass.classLoader?.getResource("mdui/Checkout.mdui")).readText()
 
         val (parser, blocks) = parseToBlocks(md)
         val variables = parser.variables
@@ -554,8 +552,7 @@ class MarkdownSAXParserTest {
 
     @Test
     fun testAppointmentSurveyParsing() {
-        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/AppointmentSurvey.mdui")
-        val md = file.readText()
+        val md = requireNotNull(javaClass.classLoader?.getResource("mdui/AppointmentSurvey.mdui")).readText()
 
         val (parser, blocks) = parseToBlocks(md)
         val variables = parser.variables
@@ -679,8 +676,7 @@ class MarkdownSAXParserTest {
 
     @Test
     fun testShowcaseParsing() {
-        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/Showcase.mdui")
-        val md = file.readText()
+        val md = requireNotNull(javaClass.classLoader?.getResource("mdui/Showcase.mdui")).readText()
 
         val (_, blocks) = parseToBlocks(md)
         assertTrue(blocks.isNotEmpty())

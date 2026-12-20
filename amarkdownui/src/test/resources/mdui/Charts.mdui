@@ -1,0 +1,99 @@
+::: hero
+bg-image: https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&w=1200&q=80
+# CloudPulse Analytics
+Interactive native Swift Charts with two-way variable binding, action triggers, and full VoiceOver support — restyled end-to-end by this consuming app via `.markdownBlockStyle(.chart)`.
+:::
+
+===
+
+### Website Traffic by Channel
+
+::: barChart selection: @selectedChannel trigger: event:channelSelected
+#### Sessions by Acquisition Channel
+Tap a channel to inspect session volume for the current month.
+
+| Channel | Sessions |
+| :--- | ---: |
+| Organic Search | 42500 |
+| Paid Social | 18200 |
+| Direct | 26800 |
+| Referral | 9400 |
+| Email | 15300 |
+:::
+
+::: card if:@selectedChannel
+#### {{selectedChannel}}
+Channel in focus for this month's session breakdown.
+:::
+
+===
+
+### Revenue Trend & Plan Mix
+
+::: row
+::: lineChart interactive
+#### Monthly Recurring Revenue
+2025 vs. 2026 growth trajectory.
+
+| Month | 2025 | 2026 |
+| :--- | ---: | ---: |
+| Jan | $98k | $118k |
+| Feb | $102k | $124k |
+| Mar | $110k | $131k |
+| Apr | $115k | $139k |
+| May | $121k | $148k |
+:::
+
+::: pieChart selection: @selectedPlan
+#### Plan Mix
+Active subscriptions by tier.
+
+| Plan | Share |
+| :--- | ---: |
+| Enterprise | 38% |
+| Growth | 34% |
+| Starter | 21% |
+| Trial | 7% |
+:::
+:::
+
+::: card if:@selectedPlan
+Selected plan: **{{selectedPlan}}**.
+:::
+
+===
+
+### Quarterly OKR Progress
+
+::: progressChart selection: @selectedGoal onSelect: event:goalInspected
+#### Q3 Objectives
+Tap a goal to inspect current attainment.
+
+| Objective | Attainment |
+| :--- | ---: |
+| Reduce Churn Below 1% | 94% |
+| Ship Analytics v2 | 68% |
+| Expand EU Region | 45% |
+| SOC 2 Type II Audit | 82% |
+:::
+
+::: card if:@selectedGoal
+Objective in focus: **{{selectedGoal}}**.
+:::
+
+===
+
+### Regional Latency
+
+::: horizontalBarChart interactive
+#### API Response Time by Region
+Lower is better — response times in milliseconds.
+
+| Region | Latency |
+| :--- | ---: |
+| US-East | 24ms |
+| US-West | 31ms |
+| EU-Central | 28ms |
+| AP-Southeast | 52ms |
+| SA-East | 74ms |
+:::

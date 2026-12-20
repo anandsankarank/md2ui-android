@@ -1,0 +1,69 @@
+@tasks([
+  { "id": "task-1", "title": "Review pull request and architecture", "isCompleted": false },
+  { "id": "task-2", "title": "Implement dynamic case evaluation", "isCompleted": false },
+  { "id": "task-3", "title": "Verify 100% test coverage", "isCompleted": false }
+])
+
+@newTaskTitle("")
+
+@totalTasks(tasks.count)
+@completedTasks(tasks.completedCount)
+@pendingTasks(tasks.pendingCount)
+@completionPercent(totalTasks > 0 ? round((completedTasks * 100) / totalTasks) : 0)
+
+# ✅ Sprint Task Tracker
+
+::: card
+### 📊 Task Summary
+
+::: grid
+::: neutralCard ### {{ totalTasks }} | **Total Tasks**
+::: neutralCard ### {{ completedTasks }} | **Completed**
+::: neutralCard ### {{ pendingTasks }} | **Pending**
+::: neutralCard ### {{ completionPercent }}% | **Progress**
+:::
+
+***
+
+### {{ completedTasks }} / {{ totalTasks }} Tasks Done
+:::
+
+
+## Tasks
+
+::: card if:"totalTasks > 0"
+~~~ tasks as task
+::: row
+??? tasks[{{task.id}}].isCompleted
+type: toggle
+style: plain
+---
+{{task.title}}
+???
+
+[✕](<action:delete:tasks[{{task.id}}]>){ghost,destructive}
+:::
+***
+~~~
+:::
+
+::: column if:"totalTasks == 0"
+::: neutralCard
+### 🎉 All Tasks Completed!
+All tasks have been cleared from the list.
+
+[↺ Reset Demo Tasks](<action:set:tasks=[{"id":"task-1","title":"Review pull request and architecture","isCompleted":false},{"id":"task-2","title":"Implement dynamic case evaluation","isCompleted":false},{"id":"task-3","title":"Verify 100% test coverage","isCompleted":false}]>){outline}
+:::
+:::
+
+
+## ➕ Add New Task
+
+::: card+row
+??? newTaskTitle
+placeholder: Enter task title...
+required
+???
+
+[Add Task](<action:insert: tasks = { id: UUID(), title: newTaskTitle, isCompleted: false }; set: newTaskTitle = "">){primary, disabled: empty(newTaskTitle)}
+:::

@@ -187,8 +187,10 @@ class TodoScenarioTest {
 
     @Test
     fun testFullTodoDocumentParsing() {
-        val file = java.io.File("/Users/anand/Documents/GitHub/MD2UI/packages/android/sample/src/main/assets/mdui/Todo.mdui")
-        val md = file.readText()
+        val resource = requireNotNull(javaClass.classLoader?.getResource("mdui/Todo.mdui")) {
+            "mdui/Todo.mdui not found in test resources"
+        }
+        val md = resource.readText()
         val (parser, blocks) = parseToBlocks(md)
 
         // Verify initial variables loaded

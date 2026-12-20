@@ -2,11 +2,10 @@
 
 A high-performance Jetpack Compose library and native Android runtime for **A-MDUI** ("Application Markdown UI", powering Server-Driven UI / SDMDUI architectures). Features a streaming SAX-style line parser, reactive two-way state bindings, autonomous responsive layouts (`.amdui` / `.mdui`), and a composable Material 3 design system.
 
-- **Internal Architecture & ADRs**: [ARCHITECTURE.md](file:///Users/anand/Documents/GitHub/MD2UI/packages/android/ARCHITECTURE.md)
-- **iOS Reference Implementation**: [packages/swift](file:///Users/anand/Documents/GitHub/MD2UI/packages/swift/README.md)
-- **Web Reference Runtime**: [packages/web](file:///Users/anand/Documents/GitHub/MD2UI/packages/web/README.md)
-- **Syntax & Authoring Reference**: [SYNTAX.md](file:///Users/anand/Documents/GitHub/MD2UI/packages/swift/SYNTAX.md)
-- **Command-Line Tooling**: Use `md2ui` (`npx md2ui preview Document.amdui`) for interactive preview, AST linting, and export.
+- **Internal Architecture & ADRs**: [ARCHITECTURE.md](ARCHITECTURE.md)
+- **iOS Reference Implementation**: [md2ui-swift](https://github.com/anandsankarank/md2ui-swift)
+- **Web Reference Runtime**: [md2ui-web](https://github.com/anandsankarank/md2ui-web)
+- **Formal Specification & Syntax**: [RFC.md](https://github.com/anandsankarank/MD2UI/blob/main/spec/RFC.md) · [Syntax.md](https://github.com/anandsankarank/MD2UI/blob/main/spec/Syntax.md)
 
 ---
 
@@ -14,32 +13,46 @@ A high-performance Jetpack Compose library and native Android runtime for **A-MD
 
 - **Android Min SDK**: 24 (Android 7.0+)
 - **Compile SDK**: 35+
-- **Kotlin**: 2.0+
-- **Jetpack Compose**: Compose BOM `2024.09.00`+ (Compose UI 1.7+, Material 3 1.3+)
+- **Kotlin**: 2.1+
+- **Jetpack Compose**: Compose BOM `2024.12.01`+ (Compose UI 1.7+, Material 3 1.3+)
 
 ---
 
-## Installation
+## Installation (Public Beta `0.1.0-beta.1`)
 
-Add the dependency to your app module's `build.gradle.kts`:
+### Option 1: JitPack (Recommended for Beta)
+
+Add JitPack to your root `settings.gradle.kts`:
+
+```kotlin
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url = uri("https://jitpack.io") }
+    }
+}
+```
+
+Then add the dependency in your app module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("com.amdui:amarkdownui:1.0.0")
-    
+    implementation("com.github.anandsankarank:md2ui-android:0.1.0-beta.1")
+
     // Jetpack Compose & Material 3
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
 }
 ```
 
-Or using Groovy `build.gradle`:
+### Option 2: Publish Locally via Maven Local
 
-```groovy
-dependencies {
-    implementation 'com.amdui:amarkdownui:1.0.0'
-}
+```bash
+./gradlew :amarkdownui:publishToMavenLocal
 ```
+
+Then depend on `implementation("com.amdui:amarkdownui:0.1.0-beta.1")` with `mavenLocal()` enabled.
 
 ---
 
@@ -346,4 +359,4 @@ registry.registerGroup("app:chartCard") { config ->
 
 ## Architecture & Design Decisions
 
-For full technical details on parser tokenization, Compose layout traits, state architecture, and the complete list of Architecture Decision Records (ADRs 001–018), read [ARCHITECTURE.md](file:///Users/anand/Documents/GitHub/MD2UI/packages/android/ARCHITECTURE.md).
+For full technical details on parser tokenization, Compose layout traits, state architecture, and the complete list of Architecture Decision Records (ADRs 001–018), read [ARCHITECTURE.md](ARCHITECTURE.md).
