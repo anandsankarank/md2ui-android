@@ -2,8 +2,8 @@
 
 This document provides a comprehensive overview of the internal architecture, design principles, subsystem pipelines, and Architecture Decision Records (ADRs) for engineers maintaining and extending **MarkdownUI for Android (Jetpack Compose)**.
 
-For public API integration, installation, and usage examples, refer to [README.md](file:///Users/anand/Documents/GitHub/MD2UI/packages/android/README.md).  
-For the markdown syntax specification, refer to the [A-MDUI RFC & Syntax Specification](file:///Users/anand/Documents/GitHub/MD2UI/packages/swift/SYNTAX.md).
+For public API integration, installation, and usage examples, refer to [README.md](README.md).  
+For the markdown syntax specification, refer to the [A-MDUI RFC & Syntax Specification](https://github.com/anandsankarank/MD2UI/blob/main/spec/Syntax.md).
 
 ---
 
