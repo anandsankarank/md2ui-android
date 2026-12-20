@@ -343,36 +343,64 @@ class ArchitecturalGapParityTest {
     }
 
     // =========================================================================
-    // 6. Inline {.bold, #hex} Style Spans & Interpolation Style Suffixes
+    // 6. Inline Semantic Style Spans & Interpolation Style Suffixes (No Raw Hex)
     // =========================================================================
 
     @Test
-    fun `inline style spans support font styles and comma-separated hex colors`() {
-        val annotated = parseInlineMarkdown(
-            text = "Status: {.bold, #38bdf8}SHIPPED{} and {.italic, .caption}note{}",
+    fun `inline style spans reject raw hex and resolve semantic and host-registered palettes`() {
+        val brandColor = Color(0xFF38BDF8)
+        val theme = com.amdui.style.MarkdownTheme(
+            customInlineColors = mapOf("brand" to brandColor),
+            customInlineFonts = mapOf("price" to androidx.compose.ui.text.SpanStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold))
+        )
+
+        // Raw #hex is disallowed and left unstyled
+        val rawHex = parseInlineMarkdown(
+            text = "Status: {.bold, #38bdf8}SHIPPED{}",
             linkColor = Color.Blue,
             codeBgColor = Color.LightGray,
-            codeTextColor = Color.Black
+            codeTextColor = Color.Black,
+            theme = theme
         )
-        assertEquals("Status: SHIPPED and note", annotated.text)
-        assertTrue(annotated.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.item.color == Color(0xFF38BDF8) })
+        assertTrue(rawHex.spanStyles.none { it.item.color == brandColor })
+
+        // Semantic and host-registered font/color tokens resolve cleanly
+        val annotated = parseInlineMarkdown(
+            text = "Status: {.title2, brand}SHIPPED{} and {.price}49{} and {.italic, .caption}note{}",
+            linkColor = Color.Blue,
+            codeBgColor = Color.LightGray,
+            codeTextColor = Color.Black,
+            theme = theme
+        )
+        assertEquals("Status: SHIPPED and 49 and note", annotated.text)
+        assertTrue(annotated.spanStyles.any { it.item.fontSize == 20.sp && it.item.fontWeight == FontWeight.SemiBold && it.item.color == brandColor })
+        assertTrue(annotated.spanStyles.any { it.item.fontSize == 24.sp && it.item.fontWeight == FontWeight.Bold })
         assertTrue(annotated.spanStyles.any { it.item.fontStyle == FontStyle.Italic && it.item.fontSize == 12.sp })
     }
 
     @Test
-    fun `interpolation with trailing style suffix resolves and applies inline styles`() {
+    fun `interpolation with trailing style suffix resolves semantic palettes and rejects raw hex`() {
+        val brandColor = Color(0xFF38BDF8)
+        val theme = com.amdui.style.MarkdownTheme(
+            customInlineColors = mapOf("brand" to brandColor)
+        )
         val vars = mapOf("orderStatus" to MarkdownVariable.StringVal("shipped"))
-        val interpolated = resolveInterpolation("Order: {{ orderStatus || uppercase }{.bold, #38bdf8}", vars)
-        assertEquals("Order: {.bold, #38bdf8}SHIPPED{}", interpolated)
+
+        val hexInterpolated = resolveInterpolation("Order: {{ orderStatus || uppercase }{.bold, #38bdf8}", vars, theme = theme)
+        assertEquals("Order: SHIPPED", hexInterpolated)
+
+        val interpolated = resolveInterpolation("Order: {{ orderStatus || uppercase }{.bold, brand}", vars, theme = theme)
+        assertEquals("Order: {.bold, brand}SHIPPED{}", interpolated)
 
         val annotated = parseInlineMarkdown(
             text = interpolated,
             linkColor = Color.Blue,
             codeBgColor = Color.LightGray,
-            codeTextColor = Color.Black
+            codeTextColor = Color.Black,
+            theme = theme
         )
         assertEquals("Order: SHIPPED", annotated.text)
-        assertTrue(annotated.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.item.color == Color(0xFF38BDF8) })
+        assertTrue(annotated.spanStyles.any { it.item.fontWeight == FontWeight.Bold && it.item.color == brandColor })
     }
 
     // =========================================================================

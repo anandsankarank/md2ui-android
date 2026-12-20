@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.amdui.entity.MarkdownAction
 import com.amdui.entity.MarkdownVariable
 import com.amdui.style.LocalMarkdownTheme
+import com.amdui.style.MarkdownTheme
 
 /**
  * Rich text composable with inline markdown parsing and {{key}} interpolation (ADR 009).
@@ -58,16 +59,16 @@ fun MarkdownTextView(
         }
     }
     val interpolated = if (hasInterpolation) {
-        remember(text, variables, tick) {
-            sanitizePlatformSymbols(resolveInterpolation(text, variables))
+        remember(text, variables, tick, theme) {
+            sanitizePlatformSymbols(resolveInterpolation(text, variables, theme = theme))
         }
     } else {
         remember(text) {
             sanitizePlatformSymbols(text)
         }
     }
-    val annotated = remember(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText) {
-        parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText)
+    val annotated = remember(interpolated, theme) {
+        parseInlineMarkdown(interpolated, theme.colors.primary, theme.colors.codeBackground, theme.colors.codeText, theme = theme)
     }
 
     val onFootnoteClick = LocalOnFootnoteClick.current
@@ -359,7 +360,8 @@ private fun applyMaskPattern(mask: String, value: String): String {
 fun resolveInterpolation(
     raw: String,
     variables: Map<String, MarkdownVariable>,
-    forTemplate: Boolean = false
+    forTemplate: Boolean = false,
+    theme: MarkdownTheme = MarkdownTheme()
 ): String {
     if (!raw.contains("{{")) return raw
 
@@ -458,7 +460,7 @@ fun resolveInterpolation(
         }
 
         val resolvedText = finalValue ?: matchResult.value
-        if (!forTemplate && inlineStyleSpec.isNotEmpty() && parseStyleSpec(inlineStyleSpec) != null) {
+        if (!forTemplate && inlineStyleSpec.isNotEmpty() && parseStyleSpec(inlineStyleSpec, theme) != null) {
             "{$inlineStyleSpec}$resolvedText{}"
         } else if (forTemplate && inlineStyleSpec.isNotEmpty() && matchResult.groupValues[3].isNotEmpty()) {
             "$resolvedText{$inlineStyleSpec}"
@@ -476,10 +478,11 @@ fun parseInlineMarkdown(
     text: String,
     linkColor: Color,
     codeBgColor: Color,
-    codeTextColor: Color
+    codeTextColor: Color,
+    theme: MarkdownTheme = MarkdownTheme()
 ): AnnotatedString {
     return buildAnnotatedString {
-        appendInlineMarkdown(text, linkColor, codeBgColor, codeTextColor)
+        appendInlineMarkdown(text, linkColor, codeBgColor, codeTextColor, theme)
     }
 }
 
@@ -487,7 +490,8 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
     text: String,
     linkColor: Color,
     codeBgColor: Color,
-    codeTextColor: Color
+    codeTextColor: Color,
+    theme: MarkdownTheme = MarkdownTheme()
 ) {
     var cursor = 0
     val len = text.length
@@ -809,7 +813,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
             }
         }
 
-        // 9. Custom color / style: {color}text{} or {.bold, #38bdf8}text{}
+        // 9. Custom semantic color / font style: {colorName}text{} or {.title2, brand}text{}
         if (text[cursor] == '{') {
             val closeBrace = text.indexOf('}', cursor + 1)
             if (closeBrace != -1) {
@@ -822,7 +826,7 @@ private fun AnnotatedString.Builder.appendInlineMarkdown(
                         continue
                     }
                 } else {
-                    val spanStyle = parseStyleSpec(tagContent)
+                    val spanStyle = parseStyleSpec(tagContent, theme)
                     if (spanStyle != null && text.indexOf("{}", closeBrace + 1) != -1) {
                         customStyleStarts.add(Pair(length, spanStyle))
                         cursor = closeBrace + 1
@@ -970,7 +974,13 @@ private fun hasCloser(text: String, startIndex: Int, token: String): Boolean {
     return false
 }
 
-internal fun parseStyleSpec(spec: String): SpanStyle? {
+private fun isSemanticStyleToken(value: String): Boolean {
+    if (value.isEmpty()) return false
+    if (!value[0].isLetter()) return false
+    return value.all { it.isLetterOrDigit() || it == '_' || it == '-' }
+}
+
+internal fun parseStyleSpec(spec: String, theme: MarkdownTheme = MarkdownTheme()): SpanStyle? {
     val tokens = spec.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     if (tokens.isEmpty()) return null
 
@@ -983,106 +993,138 @@ internal fun parseStyleSpec(spec: String): SpanStyle? {
     var textDecoration: TextDecoration? = null
     var matchedAny = false
 
+    val customFontsLower = if (theme.customInlineFonts.isNotEmpty()) {
+        theme.customInlineFonts.entries.associate { it.key.lowercase() to it.value }
+    } else emptyMap()
+
     for (rawToken in tokens) {
-        val token = rawToken.lowercase().trim()
-        val clean = token.removePrefix(".")
-        when {
-            clean == "bold" -> {
-                fontWeight = FontWeight.Bold
+        val token = rawToken.trim()
+        val lower = token.lowercase()
+        if (token.startsWith(".")) {
+            val fontToken = token.removePrefix(".").trim()
+            if (!isSemanticStyleToken(fontToken)) return null
+            val clean = fontToken.lowercase()
+            val customFont = customFontsLower[clean]
+            if (customFont != null) {
+                if (customFont.fontSize != TextUnit.Unspecified) fontSize = customFont.fontSize
+                if (customFont.fontWeight != null) fontWeight = customFont.fontWeight
+                if (customFont.fontStyle != null) fontStyle = customFont.fontStyle
+                if (customFont.fontFamily != null) fontFamily = customFont.fontFamily
+                if (customFont.textDecoration != null) textDecoration = customFont.textDecoration
+                if (customFont.color != Color.Unspecified && color == null) color = customFont.color
+                if (customFont.background != Color.Unspecified && background == null) background = customFont.background
                 matchedAny = true
-            }
-            clean == "semibold" -> {
-                fontWeight = FontWeight.SemiBold
-                matchedAny = true
-            }
-            clean == "medium" -> {
-                fontWeight = FontWeight.Medium
-                matchedAny = true
-            }
-            clean == "light" -> {
-                fontWeight = FontWeight.Light
-                matchedAny = true
-            }
-            clean == "italic" -> {
-                fontStyle = FontStyle.Italic
-                matchedAny = true
-            }
-            clean == "underline" -> {
-                textDecoration = TextDecoration.Underline
-                matchedAny = true
-            }
-            clean == "strikethrough" || clean == "strike" -> {
-                textDecoration = TextDecoration.LineThrough
-                matchedAny = true
-            }
-            clean == "monospaced" || clean == "monospace" || clean == "code" -> {
-                fontFamily = FontFamily.Monospace
-                matchedAny = true
-            }
-            clean == "largetitle" -> {
-                fontSize = 32.sp
-                if (fontWeight == null) fontWeight = FontWeight.Bold
-                matchedAny = true
-            }
-            clean == "title" -> {
-                fontSize = 24.sp
-                if (fontWeight == null) fontWeight = FontWeight.Bold
-                matchedAny = true
-            }
-            clean == "title2" -> {
-                fontSize = 20.sp
-                if (fontWeight == null) fontWeight = FontWeight.SemiBold
-                matchedAny = true
-            }
-            clean == "title3" -> {
-                fontSize = 18.sp
-                if (fontWeight == null) fontWeight = FontWeight.SemiBold
-                matchedAny = true
-            }
-            clean == "headline" -> {
-                fontSize = 16.sp
-                if (fontWeight == null) fontWeight = FontWeight.SemiBold
-                matchedAny = true
-            }
-            clean == "subheadline" -> {
-                fontSize = 14.sp
-                if (fontWeight == null) fontWeight = FontWeight.Medium
-                matchedAny = true
-            }
-            clean == "body" -> {
-                fontSize = 15.sp
-                matchedAny = true
-            }
-            clean == "callout" -> {
-                fontSize = 14.sp
-                matchedAny = true
-            }
-            clean == "caption" || clean == "caption2" -> {
-                fontSize = 12.sp
-                matchedAny = true
-            }
-            clean == "footnote" -> {
-                fontSize = 11.sp
-                matchedAny = true
-            }
-            clean.startsWith("bg:") || clean.startsWith("background:") -> {
-                val bgToken = rawToken.substringAfter(':').trim()
-                val parsedBg = parseNamedColor(bgToken)
-                if (parsedBg != null) {
-                    background = parsedBg
-                    matchedAny = true
-                } else {
-                    return null
+            } else {
+                when (clean) {
+                    "bold" -> {
+                        fontWeight = FontWeight.Bold
+                        matchedAny = true
+                    }
+                    "semibold" -> {
+                        fontWeight = FontWeight.SemiBold
+                        matchedAny = true
+                    }
+                    "medium" -> {
+                        fontWeight = FontWeight.Medium
+                        matchedAny = true
+                    }
+                    "light" -> {
+                        fontWeight = FontWeight.Light
+                        matchedAny = true
+                    }
+                    "italic" -> {
+                        fontStyle = FontStyle.Italic
+                        matchedAny = true
+                    }
+                    "underline" -> {
+                        textDecoration = TextDecoration.Underline
+                        matchedAny = true
+                    }
+                    "strikethrough", "strike" -> {
+                        textDecoration = TextDecoration.LineThrough
+                        matchedAny = true
+                    }
+                    "monospaced", "monospace", "code" -> {
+                        fontFamily = FontFamily.Monospace
+                        matchedAny = true
+                    }
+                    "largetitle" -> {
+                        fontSize = 32.sp
+                        if (fontWeight == null) fontWeight = FontWeight.Bold
+                        matchedAny = true
+                    }
+                    "title" -> {
+                        fontSize = 24.sp
+                        if (fontWeight == null) fontWeight = FontWeight.Bold
+                        matchedAny = true
+                    }
+                    "title2" -> {
+                        fontSize = 20.sp
+                        if (fontWeight == null) fontWeight = FontWeight.SemiBold
+                        matchedAny = true
+                    }
+                    "title3" -> {
+                        fontSize = 18.sp
+                        if (fontWeight == null) fontWeight = FontWeight.SemiBold
+                        matchedAny = true
+                    }
+                    "headline" -> {
+                        fontSize = 16.sp
+                        if (fontWeight == null) fontWeight = FontWeight.SemiBold
+                        matchedAny = true
+                    }
+                    "subheadline" -> {
+                        fontSize = 14.sp
+                        if (fontWeight == null) fontWeight = FontWeight.Medium
+                        matchedAny = true
+                    }
+                    "body" -> {
+                        fontSize = 15.sp
+                        matchedAny = true
+                    }
+                    "callout" -> {
+                        fontSize = 14.sp
+                        matchedAny = true
+                    }
+                    "caption", "caption2" -> {
+                        fontSize = if (clean == "caption2") 11.sp else 12.sp
+                        matchedAny = true
+                    }
+                    "footnote" -> {
+                        fontSize = 11.sp
+                        matchedAny = true
+                    }
+                    else -> return null
                 }
             }
-            else -> {
-                val parsedColor = parseNamedColor(clean) ?: parseNamedColor(rawToken)
-                if (parsedColor != null) {
-                    color = parsedColor
-                    matchedAny = true
-                } else {
-                    return null
-                }
+        } else if (lower.startsWith("bg:") || lower.startsWith("background:")) {
+            val bgToken = token.substringAfter(':').trim()
+            if (!isSemanticStyleToken(bgToken)) return null
+            val parsedBg = parseNamedColor(bgToken, theme)
+            if (parsedBg != null) {
+                background = parsedBg
+                matchedAny = true
+            } else {
+                return null
+            }
+        } else if (lower.startsWith("color:")) {
+            val colToken = token.substringAfter(':').trim()
+            if (!isSemanticStyleToken(colToken)) return null
+            val parsedColor = parseNamedColor(colToken, theme)
+            if (parsedColor != null) {
+                color = parsedColor
+                matchedAny = true
+            } else {
+                return null
+            }
+        } else {
+            if (!isSemanticStyleToken(token)) return null
+            val parsedColor = parseNamedColor(token, theme)
+            if (parsedColor != null) {
+                color = parsedColor
+                matchedAny = true
+            } else {
+                return null
             }
         }
     }
@@ -1099,8 +1141,14 @@ internal fun parseStyleSpec(spec: String): SpanStyle? {
     )
 }
 
-private fun parseNamedColor(name: String): Color? {
-    return when (name.lowercase().trim().removePrefix(".")) {
+private fun parseNamedColor(name: String, theme: MarkdownTheme = MarkdownTheme()): Color? {
+    val clean = name.lowercase().trim()
+    // 1. Host-registered custom semantic palette takes precedence
+    theme.customInlineColors.entries.firstOrNull { it.key.equals(clean, ignoreCase = true) }?.let {
+        return it.value
+    }
+    // 2. Built-in semantic and palette colors (direct #hex / rgb / hsl literals are disallowed)
+    return when (clean) {
         "red" -> Color(0xFFE53935)
         "blue" -> Color(0xFF1E88E5)
         "green" -> Color(0xFF43A047)
@@ -1110,25 +1158,27 @@ private fun parseNamedColor(name: String): Color? {
         "pink" -> Color(0xFFD81B60)
         "teal", "cyan" -> Color(0xFF00897B)
         "indigo" -> Color(0xFF3949AB)
-        "gray", "grey", "secondary", "muted" -> Color(0xFF757575)
-        "black" -> Color(0xFF000000)
+        "gray", "grey", "muted" -> Color(0xFF757575)
+        "black", "block" -> Color(0xFF000000)
         "white" -> Color(0xFFFFFFFF)
-        "accent", "primary" -> Color(0xFF6200EE)
-        else -> {
-            val clean = name.trim().removePrefix(".")
-            if (clean.startsWith("#")) {
-                try {
-                    val hex = clean.removePrefix("#")
-                    val colorLong = if (hex.length == 6) {
-                        ("FF$hex").toLong(16)
-                    } else if (hex.length == 8) {
-                        hex.toLong(16)
-                    } else null
-                    if (colorLong != null) Color(colorLong) else null
-                } catch (e: Exception) {
-                    null
-                }
-            } else null
-        }
+        "clear" -> Color.Transparent
+        "primary", "defaulttextcolor" -> theme.colors.onSurface
+        "secondary" -> theme.colors.onSurfaceSecondary
+        "tertiary" -> theme.colors.onSurfaceSecondary.copy(alpha = 0.7f)
+        "accent" -> theme.colors.primary
+        "cardbackground", "defaultbackground" -> theme.colors.surface
+        "border" -> theme.colors.border
+        "shadow" -> Color.Black.copy(alpha = 0.06f)
+        "positivebackground" -> theme.colors.positiveBackground
+        "positiveborder" -> theme.colors.positiveBorder
+        "neutralbackground" -> theme.colors.neutralBackground
+        "neutralborder" -> theme.colors.neutralBorder
+        "negativebackground" -> theme.colors.negativeBackground
+        "negativeborder" -> theme.colors.negativeBorder
+        "selectedbackground" -> theme.colors.primary
+        "selectedtextcolor" -> Color.White
+        "codebackground" -> theme.colors.codeBackground
+        "codetext" -> theme.colors.codeText
+        else -> null
     }
 }

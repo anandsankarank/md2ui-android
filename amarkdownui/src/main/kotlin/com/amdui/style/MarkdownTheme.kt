@@ -7,6 +7,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -52,7 +53,16 @@ data class MarkdownDimensions(
 @Immutable
 data class MarkdownTheme(
     val colors: MarkdownColors = MarkdownColors(),
-    val dimensions: MarkdownDimensions = MarkdownDimensions()
+    val dimensions: MarkdownDimensions = MarkdownDimensions(),
+    /**
+     * Host-registered semantic color names for inline `{colorName}text{}` and `{bg:colorName}text{}` spans.
+     * Raw hex/RGB/HSL literals are disallowed in `.mdui` markup; register custom tokens here instead.
+     */
+    val customInlineColors: Map<String, Color> = emptyMap(),
+    /**
+     * Host-registered semantic font styles for inline `{.styleName}text{}` spans.
+     */
+    val customInlineFonts: Map<String, SpanStyle> = emptyMap()
 )
 
 val LocalMarkdownTheme = staticCompositionLocalOf { MarkdownTheme() }
