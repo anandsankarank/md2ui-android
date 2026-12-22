@@ -41,18 +41,18 @@ class MarkdownMetricAndStyleTest {
 
     @Test
     fun testInvertedPolarityGoodAndBadModifiers() {
-        // Latency reduction is good: {-0.4% good}
+        // Latency/churn reduction is good: {-0.4% good} -> downward arrow with Positive (green) sentiment
         val (_, goodDelta) = MarkdownMetricDelta.parse("### 1.18% {-0.4% good}")
         assertNotNull(goodDelta)
         assertEquals("-0.4%", goodDelta!!.deltaText)
-        assertEquals("↑", goodDelta.arrow)
+        assertEquals("↓", goodDelta.arrow)
         assertEquals(MarkdownMetricDelta.Polarity.Positive, goodDelta.polarity)
 
-        // Bounce rate increase is bad: {+12.0% bad}
+        // Bounce rate increase is bad: {+12.0% bad} -> upward arrow with Negative (red) sentiment
         val (_, badDelta) = MarkdownMetricDelta.parse("### 34.5% {+12.0% bad}")
         assertNotNull(badDelta)
         assertEquals("+12.0%", badDelta!!.deltaText)
-        assertEquals("↓", badDelta.arrow)
+        assertEquals("↑", badDelta.arrow)
         assertEquals(MarkdownMetricDelta.Polarity.Negative, badDelta.polarity)
     }
 

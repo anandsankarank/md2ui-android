@@ -33,6 +33,7 @@ data class MarkdownMetricDelta(
 
     companion object {
         private val DELTA_REGEX = Regex("""^\{([+\-]?[\d.,%]+[a-zA-Z%]*)(?:\s+([^}]+))?\}$""")
+        private val NEUTRAL_ONLY_REGEX = Regex("""^\{neutral(?:\s+([^}]+))?\}$""", RegexOption.IGNORE_CASE)
 
         fun parse(headerText: String): Pair<String, MarkdownMetricDelta?> {
             val trimmed = headerText.trim()
@@ -44,27 +45,6 @@ data class MarkdownMetricDelta(
 
             val numeral = trimmed.substring(0, braceStart).trim()
             val braceContent = trimmed.substring(braceStart, braceEnd + 1)
-            val match = DELTA_REGEX.matchEntire(braceContent) ?: return trimmed to null
-
-            val rawDelta = match.groupValues[1]
-            val modifiers = match.groupValues.getOrNull(2)?.trim()?.split(Regex("""\s+""")) ?: emptyList()
-
-            val isGood = modifiers.any { it.equals("good", ignoreCase = true) }
-            val isBad = modifiers.any { it.equals("bad", ignoreCase = true) }
-            val isNeutral = modifiers.any { it.equals("neutral", ignoreCase = true) } || rawDelta == "0.0%" || rawDelta == "0%"
-
-            val polarity = when {
-                isNeutral -> Polarity.Neutral
-                rawDelta.startsWith("-") -> if (isGood) Polarity.Positive else Polarity.Negative
-                rawDelta.startsWith("+") -> if (isBad) Polarity.Negative else Polarity.Positive
-                else -> if (isGood) Polarity.Positive else if (isBad) Polarity.Negative else Polarity.Neutral
-            }
-
-            val arrow = when (polarity) {
-                Polarity.Positive -> "↑"
-                Polarity.Negative -> "↓"
-                Polarity.Neutral -> "→"
-            }
 
             val period = Regex("""period\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^\s}]+))""", RegexOption.IGNORE_CASE)
                 .find(braceContent)?.let {
@@ -75,6 +55,52 @@ data class MarkdownMetricDelta(
                 .find(braceContent)?.let {
                     it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
                 }
+
+            // Support bare `{neutral}` (e.g. `### 99.98% {neutral}`)
+            if (NEUTRAL_ONLY_REGEX.matches(braceContent)) {
+                return numeral to MarkdownMetricDelta(
+                    numeral = numeral,
+                    deltaText = "0.0%",
+                    arrow = "→",
+                    polarity = Polarity.Neutral,
+                    period = period,
+                    size = size
+                )
+            }
+
+            val match = DELTA_REGEX.matchEntire(braceContent) ?: return trimmed to null
+
+            val rawDelta = match.groupValues[1]
+            val modifiers = match.groupValues.getOrNull(2)?.trim()?.split(Regex("""\s+""")) ?: emptyList()
+
+            val isGood = modifiers.any {
+                it.equals("good", ignoreCase = true) ||
+                    it.equals("invert", ignoreCase = true) ||
+                    it.equals("positive", ignoreCase = true)
+            }
+            val isBad = modifiers.any {
+                it.equals("bad", ignoreCase = true) ||
+                    it.equals("negative", ignoreCase = true) ||
+                    it.equals("destructive", ignoreCase = true)
+            }
+            val isNeutral = modifiers.any { it.equals("neutral", ignoreCase = true) } || rawDelta == "0.0%" || rawDelta == "0%"
+
+            val polarity = when {
+                isNeutral -> Polarity.Neutral
+                rawDelta.startsWith("-") -> if (isGood) Polarity.Positive else Polarity.Negative
+                rawDelta.startsWith("+") -> if (isBad) Polarity.Negative else Polarity.Positive
+                else -> if (isGood) Polarity.Positive else if (isBad) Polarity.Negative else Polarity.Neutral
+            }
+
+            // Arrow reflects numeric direction (`+` -> ↑, `-` -> ↓, neutral -> →), independent of sentiment color
+            val arrow = when {
+                isNeutral -> "→"
+                rawDelta.startsWith("-") -> "↓"
+                rawDelta.startsWith("+") -> "↑"
+                polarity == Polarity.Positive -> "↑"
+                polarity == Polarity.Negative -> "↓"
+                else -> "→"
+            }
 
             val delta = MarkdownMetricDelta(
                 numeral = numeral,

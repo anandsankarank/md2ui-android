@@ -343,6 +343,7 @@ fun DefaultMarkdownBlockView(
                 headers = block.headers,
                 alignments = block.alignments,
                 rows = block.rows,
+                variables = state?.value ?: emptyMap(),
                 modifier = modifier.markdownIgnoreInContainerSizing()
             )
         }

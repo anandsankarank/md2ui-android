@@ -68,6 +68,35 @@ data class MarkdownTheme(
 val LocalMarkdownTheme = staticCompositionLocalOf { MarkdownTheme() }
 val LocalIsDarkBackground = compositionLocalOf { false }
 
+/**
+ * Built-in dark-mode color palette used automatically when system dark mode is active
+ * and the host has not provided a custom dark [MarkdownTheme].
+ */
+fun darkMarkdownColors(): MarkdownColors = MarkdownColors(
+    primary = Color(0xFF60A5FA),
+    secondary = Color(0xFF9CA3AF),
+    background = Color(0xFF0F172A),
+    surface = Color(0xFF1E293B),
+    surfaceVariant = Color(0xFF334155),
+    onSurface = Color(0xFFF8FAFC),
+    onSurfaceSecondary = Color(0xFF94A3B8),
+    border = Color(0xFF334155),
+    divider = Color(0xFF334155),
+    codeBackground = Color(0xFF0F172A),
+    codeText = Color(0xFFE2E8F0),
+    positiveBackground = Color(0xFF064E3B),
+    positiveBorder = Color(0xFF10B981),
+    positiveText = Color(0xFFA7F3D0),
+    negativeBackground = Color(0xFF7F1D1D),
+    negativeBorder = Color(0xFFEF4444),
+    negativeText = Color(0xFFFECACA),
+    neutralBackground = Color(0xFF334155),
+    neutralBorder = Color(0xFF475569),
+    neutralText = Color(0xFFE2E8F0)
+)
+
+fun darkMarkdownTheme(): MarkdownTheme = MarkdownTheme(colors = darkMarkdownColors())
+
 @Composable
 fun MarkdownThemeProvider(
     theme: MarkdownTheme = MarkdownTheme(),

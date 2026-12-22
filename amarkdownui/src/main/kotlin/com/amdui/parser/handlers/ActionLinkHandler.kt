@@ -204,13 +204,16 @@ class ActionLinkHandler : MarkdownLineHandler {
         val trimmed = line.trim()
         val tokens = tokenize(trimmed) ?: return
         context.closeImplicitBlocks()
-        val actions = mutableListOf<MarkdownAction>()
+
+        val rowEntries = mutableListOf<MarkdownAction?>() // null represents a flexible `...` spacer
+        var actionCount = 0
         var hasSpacer = false
         var hasEqualSplit = false
 
         for (token in tokens) {
             if (token.isSpacer) {
                 hasSpacer = true
+                rowEntries.add(null)
                 continue
             }
             if (token.isEqual) {
@@ -238,7 +241,7 @@ class ActionLinkHandler : MarkdownLineHandler {
             val style = MarkdownAction.Style.fromString(resolvedStyle, token.attributes)
             val trigger = MarkdownAction.Trigger.parse(token.destination)
 
-            actions.add(
+            rowEntries.add(
                 MarkdownAction(
                     id = token.destination.substringAfter(':'),
                     label = token.label,
@@ -247,27 +250,38 @@ class ActionLinkHandler : MarkdownLineHandler {
                     attributes = token.attributes
                 )
             )
+            actionCount++
         }
 
-        if (actions.isEmpty()) return
+        if (actionCount == 0) return
 
         // If multiple actions or spacer/split on line, wrap in a single-line Row/Auto group
-        if (actions.size > 1 || hasSpacer || hasEqualSplit) {
-            val layout = if (hasEqualSplit) MarkdownGroup.Layout.Auto else MarkdownGroup.Layout.Row
+        if (actionCount > 1 || hasSpacer || hasEqualSplit) {
+            val layout = if (hasEqualSplit && !hasSpacer) MarkdownGroup.Layout.Auto else MarkdownGroup.Layout.Row
             val groupTag = MarkdownTag.Group(
                 layout = layout,
                 style = MarkdownGroup.Style.Plain
             )
             context.startElement(groupTag)
-            for (action in actions) {
-                val actionTag = MarkdownTag.Action(action)
-                context.startElement(actionTag)
-                context.endElement(actionTag)
+            for (entry in rowEntries) {
+                if (entry == null) {
+                    val spacerTag = MarkdownTag.Group(
+                        layout = MarkdownGroup.Layout.Column,
+                        style = MarkdownGroup.Style.Spacer()
+                    )
+                    context.startElement(spacerTag)
+                    context.endElement(spacerTag)
+                } else {
+                    val actionTag = MarkdownTag.Action(entry)
+                    context.startElement(actionTag)
+                    context.endElement(actionTag)
+                }
             }
             context.endElement(groupTag)
         } else {
             // Single standalone action
-            val actionTag = MarkdownTag.Action(actions.first())
+            val singleAction = rowEntries.firstNotNullOf { it }
+            val actionTag = MarkdownTag.Action(singleAction)
             context.startElement(actionTag)
             context.endElement(actionTag)
         }

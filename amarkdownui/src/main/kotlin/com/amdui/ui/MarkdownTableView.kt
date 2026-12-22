@@ -126,6 +126,7 @@ fun MarkdownTableView(
     headers: List<String>,
     alignments: List<MarkdownTag.TableAlignment>,
     rows: List<List<String>>,
+    variables: Map<String, com.amdui.entity.MarkdownVariable> = emptyMap(),
     modifier: Modifier = Modifier
 ) {
     val theme = LocalMarkdownTheme.current
@@ -194,7 +195,8 @@ fun MarkdownTableView(
                                         modifier = Modifier.markdownAdaptiveTableBadge(theme)
                                     ) {
                                         MarkdownTextView(
-                                            text = headers.first().uppercase(),
+                                            text = resolveInterpolation(headers.first(), variables).uppercase(),
+                                            variables = variables,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 10.sp,
                                             color = theme.colors.primary
@@ -202,6 +204,7 @@ fun MarkdownTableView(
                                     }
                                     MarkdownTextView(
                                         text = row.first(),
+                                        variables = variables,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
                                         color = theme.colors.onSurface
@@ -224,13 +227,15 @@ fun MarkdownTableView(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     MarkdownTextView(
-                                        text = header.uppercase(),
+                                        text = resolveInterpolation(header, variables).uppercase(),
+                                        variables = variables,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = theme.colors.onSurfaceSecondary
                                     )
                                     MarkdownTextView(
                                         text = cellText,
+                                        variables = variables,
                                         fontSize = 13.sp,
                                         color = theme.colors.onSurface
                                     )
@@ -269,6 +274,7 @@ fun MarkdownTableView(
 
                             MarkdownTextView(
                                 text = headerText,
+                                variables = variables,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
                                 textAlign = textAlign,
@@ -303,6 +309,7 @@ fun MarkdownTableView(
 
                                 MarkdownTextView(
                                     text = cellText,
+                                    variables = variables,
                                     fontSize = 13.sp,
                                     textAlign = textAlign,
                                     modifier = Modifier

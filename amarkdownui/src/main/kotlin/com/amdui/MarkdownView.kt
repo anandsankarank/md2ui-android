@@ -543,7 +543,13 @@ fun MarkdownView(
     }
 
     val systemDark = isSystemInDarkTheme()
-    val isDarkBackground = theme?.let { it.colors.onSurface.luminance() > 0.5f } ?: systemDark
+    val ambientTheme = LocalMarkdownTheme.current
+    val resolvedTheme = when {
+        theme != null -> theme
+        systemDark && ambientTheme.colors.onSurface.luminance() <= 0.5f -> com.amdui.style.darkMarkdownTheme()
+        else -> null
+    }
+    val isDarkBackground = (resolvedTheme ?: ambientTheme).colors.onSurface.luminance() > 0.5f
 
     CompositionLocalProvider(
         LocalIsDarkBackground provides isDarkBackground,
@@ -560,8 +566,8 @@ fun MarkdownView(
         com.amdui.ui.LocalActionExecutorProvided provides true
     ) {
 
-        if (theme != null) {
-            MarkdownThemeProvider(theme = theme, isDark = isDarkBackground) {
+        if (resolvedTheme != null) {
+            MarkdownThemeProvider(theme = resolvedTheme, isDark = isDarkBackground) {
                 content()
             }
         } else {

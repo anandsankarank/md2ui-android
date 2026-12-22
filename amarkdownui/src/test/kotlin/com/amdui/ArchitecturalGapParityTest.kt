@@ -1,6 +1,7 @@
 package com.amdui
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -629,5 +630,73 @@ class ArchitecturalGapParityTest {
                 referenceTimestampMs = nowMs
             )
         )
+    }
+
+    // =========================================================================
+    // 8. P0 Parity Audit Fixes: Spacers, Composite Order, Metric Arrows, Dark Theme
+    // =========================================================================
+
+    @Test
+    fun `action row preserves flexible spacer blocks for split and right-aligned rows`() {
+        val splitDoc = parseDoc("[Back](action:back){ghost} ... [Continue](action:next){primary}")
+        val rowGroup = splitDoc.blocks.single() as MarkdownBlockType.GroupBlock
+        assertEquals(3, rowGroup.children.size)
+        assertTrue(rowGroup.children[0] is MarkdownBlockType.ActionBlock)
+        assertTrue((rowGroup.children[1] as? MarkdownBlockType.GroupBlock)?.style is MarkdownGroup.Style.Spacer)
+        assertTrue(rowGroup.children[2] is MarkdownBlockType.ActionBlock)
+
+        val rightDoc = parseDoc("... [Submit](action:go){primary}")
+        val rightGroup = rightDoc.blocks.single() as MarkdownBlockType.GroupBlock
+        assertEquals(2, rightGroup.children.size)
+        assertTrue((rightGroup.children[0] as? MarkdownBlockType.GroupBlock)?.style is MarkdownGroup.Style.Spacer)
+        assertTrue(rightGroup.children[1] is MarkdownBlockType.ActionBlock)
+    }
+
+    @Test
+    fun `composite submit followed by set aborts before mutating state on validation failure`() {
+        val doc = parseDoc("""
+            ??? email "Email" required
+        """.trimIndent())
+        val inputs = com.amdui.parser.MarkdownFormValidator.collectInputs(doc.blocks)
+        val state = mutableMapOf<String, MarkdownVariable>(
+            "email" to MarkdownVariable.StringVal(""),
+            "step" to MarkdownVariable.NumberVal(1.0)
+        )
+        val trigger = MarkdownAction.Trigger.parse("submit: signup; set: step = 2")
+        val proceeded = com.amdui.ui.executeActionTrigger(
+            trigger = trigger,
+            state = state,
+            documentInputs = inputs,
+            documentRules = emptyList(),
+            inputErrors = null,
+            blocks = doc.blocks
+        )
+        assertFalse(proceeded)
+        assertEquals(1.0, state["step"]?.asNumber())
+    }
+
+    @Test
+    fun `metric KPI delta preserves directional arrows for inverted good and bad sentiment and supports bare neutral`() {
+        val (_, goodDecline) = com.amdui.entity.MarkdownMetricDelta.parse("1.18% {-0.4% good}")
+        assertNotNull(goodDecline)
+        assertEquals("↓", goodDecline!!.arrow)
+        assertEquals(com.amdui.entity.MarkdownMetricDelta.Polarity.Positive, goodDecline.polarity)
+
+        val (_, badIncrease) = com.amdui.entity.MarkdownMetricDelta.parse("4.8% {+1.2% bad}")
+        assertNotNull(badIncrease)
+        assertEquals("↑", badIncrease!!.arrow)
+        assertEquals(com.amdui.entity.MarkdownMetricDelta.Polarity.Negative, badIncrease.polarity)
+
+        val (_, neutral) = com.amdui.entity.MarkdownMetricDelta.parse("99.98% {neutral}")
+        assertNotNull(neutral)
+        assertEquals("→", neutral!!.arrow)
+        assertEquals(com.amdui.entity.MarkdownMetricDelta.Polarity.Neutral, neutral.polarity)
+    }
+
+    @Test
+    fun `darkMarkdownTheme provides high-contrast light onSurface colors`() {
+        val darkTheme = com.amdui.style.darkMarkdownTheme()
+        assertTrue(darkTheme.colors.onSurface.luminance() > 0.5f)
+        assertTrue(darkTheme.colors.surface.luminance() < 0.2f)
     }
 }

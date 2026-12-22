@@ -327,18 +327,8 @@ fun executeActionTrigger(
 
     return when (trigger) {
         is MarkdownAction.Trigger.Composite -> {
-            val stateTriggers = trigger.triggers.filter {
-                it is MarkdownAction.Trigger.Set || it is MarkdownAction.Trigger.Toggle ||
-                it is MarkdownAction.Trigger.Clear || it is MarkdownAction.Trigger.InsertItem ||
-                it is MarkdownAction.Trigger.RemoveItem
-            }
-            val otherTriggers = trigger.triggers.filter { it !in stateTriggers }
-            for (sub in stateTriggers) {
-                if (!executeActionTrigger(sub, state, documentInputs, documentRules, inputErrors, blocks)) {
-                    return false
-                }
-            }
-            for (sub in otherTriggers) {
+            // RFC §8.2: Execute composite triggers strictly in authored sequence with early exit on failure
+            for (sub in trigger.triggers) {
                 if (!executeActionTrigger(sub, state, documentInputs, documentRules, inputErrors, blocks)) {
                     return false
                 }
